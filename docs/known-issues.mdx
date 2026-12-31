@@ -41,7 +41,7 @@ manual step, under `manual_steps` of `jig upgrade --dry-run --json` run by the g
 `Manual steps:` in the upgrade's commit. Prettier and Biome have no switch inside a file that would
 turn them off for it.
 
-{/* Closed by task findings-sweep (finding F3 of hooks-on-upgrade, deferred): removed once a hook written only into a gitignored runtime file leaves no committed record that reads as removed in another clone. */}
+{/* Closed by the sweep that takes finding F3 of hooks-on-upgrade (deferred): removed once a hook written only into a gitignored runtime file leaves no committed record that reads as removed in another clone. */}
 ### A gitignored `.claude/settings.json` leaves your colleagues without the check after each edit
 
 **What you see.** In a project that gitignores `.claude/settings.json` or `.codex/hooks.json`,
@@ -57,7 +57,7 @@ in those clones; nothing else breaks.
 [A check after each edit](/configuration#a-check-after-each-edit) to the runtime's file by hand, or put
 them in `.claude/settings.local.json`; Jig counts a hook connected there.
 
-{/* Closed by task findings-sweep (finding F4 of hooks-on-upgrade, deferred): removed once a repeat that carries on an unmerged upgrade lists the hooks' manual steps in --json too. */}
+{/* Closed by the sweep that takes finding F4 of hooks-on-upgrade (deferred): removed once a repeat that carries on an unmerged upgrade lists the hooks' manual steps in --json too. */}
 ### A repeated `jig upgrade --json` can leave out the hooks' manual steps
 
 **What you see.** When `jig upgrade --json` runs again while the upgrade's earlier branch is still
@@ -69,7 +69,7 @@ request still list them under `Manual steps:`.
 
 **What to do instead.** Read the steps from the upgrade's pull request, or from the first run's JSON.
 
-{/* Closed by task findings-sweep (finding F3 of finish-metrics-db, deferred): removed once `implement_model` is null with a reason for a task whose implement ran in another runtime's process. */}
+{/* Closed by the sweep that takes finding F3 of finish-metrics-db (deferred): removed once `implement_model` is null with a reason for a task whose implement ran in another runtime's process. */}
 ### `jig metrics` can name the coordinator's model for a stage another runtime did
 
 **What you see.** With `executor.implement_runtime` set to another runtime whose logs do not show the stage,
@@ -82,7 +82,7 @@ credits it with the first review round.
 **What to do instead.** Leave tasks run with an external `executor.implement_runtime` out when you compare
 models.
 
-{/* Closed by task findings-sweep (finding F12 of metrics-forge-ci, deferred): removed once a task with no autopilot run gets its time to the pull request and its merge counted from the first stage it entered. */}
+{/* Closed by the sweep that takes finding F12 of metrics-forge-ci (deferred): removed once a task with no autopilot run gets its time to the pull request and its merge counted from the first stage it entered. */}
 ### A task without autopilot has no time to the pull request or the merge
 
 **What you see.** For a task worked without autopilot, `jig metrics --json` gives
@@ -124,7 +124,7 @@ Nothing is pushed before it.
 **What to do instead.** Bring tasks into an epic with `jig task ship`, from the clone that ran them,
 and merge their pull requests with a merge commit.
 
-{/* Closed by task findings-sweep (finding F10 of review-blocks-only-on-defects, deferred): removed once `jig spec ship` run again on finish/<spec> keeps the finishing task's Deferred findings block in the pull request. */}
+{/* Closed by the sweep that takes finding F10 of review-blocks-only-on-defects (deferred): removed once `jig spec ship` run again on finish/<spec> keeps the finishing task's Deferred findings block in the pull request. */}
 ### Running `jig spec ship` again can drop an epic's deferred findings from its pull request
 
 **What you see.** On the direct flow, `jig spec ship` lists the P2 and P3 findings the epic's

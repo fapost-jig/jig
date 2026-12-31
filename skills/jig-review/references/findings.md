@@ -56,7 +56,15 @@ while the receipt is current keeps the receipt current, and a P0 or P1 is never 
 `jig task ship` does not refuse an open P2 or P3: it defers each one still `open` itself and
 appends a `Deferred findings:` block — one line per deferred finding — to the commit message and
 the pull request body. `jig task findings --deferred` lists the deferred findings of every task on
-this machine, with task, place and summary, for the task that sweeps them.
+this machine, with task, place and summary.
+
+`jig housekeeping` files the task that sweeps them, `findings-sweep-<date>`: once ten findings of
+purged tasks wait, or one has waited 30 days, it takes up to 15 of the oldest. The sweep has no
+class and is in no queue; a person queues or starts it. Its `task.md` says how to work it.
+
+For a task housekeeping has moved to the trash, `jig task finding set <task> <F-id> closed`, or
+`dismissed --reason "<why>"`, still works on a `deferred` finding: it is recorded in the metrics
+store. No other status is.
 
 A P2 or P3 is dismissed only when it is wrong, or out of the task's scope (`out of scope: <why>`):
 its fix needs a person's decision, is riskier than the task or is about as big

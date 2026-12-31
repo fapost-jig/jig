@@ -19,7 +19,7 @@ import { validTaskId } from "../storage/state-read.ts";
 import { taskLink } from "../spec/task.ts";
 import { stateGet, validClass, validStatus, workspaceDir } from "./read.ts";
 import { taskUsage } from "./usage.ts";
-import { adoptSay, closeAdopt, closeBuild, closeRefusal } from "./close.ts";
+import { adoptSay, closeAdopt, closeBuild, closeDone, closeRefusal } from "./close.ts";
 import type { Adoption } from "./close.ts";
 import { isBareTriage, signoffGates } from "./signoff.ts";
 import { Forge } from "../forge/forge.ts";
@@ -241,7 +241,7 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
     landClaimed(ctx, id, closeBuild(ctx, id, adopt), VERB, expected, err);
     // Under `--json` stdout is the envelope: the adoption is said on stderr.
     if (adopt !== undefined) (asJson ? err : out)(adoptSay(id, adopt));
-    await queuePruneAfter(ctx, id, VERB, err);
+    await closeDone(ctx, id, VERB, err);
     return;
   }
 
@@ -251,7 +251,7 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
     await guard(ctx, id, VERB);
     landState(ctx, id, closeBuild(ctx, id, adopt), err);
     out(adoptSay(id, adopt));
-    await queuePruneAfter(ctx, id, VERB, err);
+    await closeDone(ctx, id, VERB, err);
     return;
   }
   // A bare triage task closes in one command, its knowledge decision recorded with the close (ADR-0030).
@@ -260,7 +260,8 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
   else await rewriteState(ctx, id, VERB, key, value, err);
   if (was === "abandoned" && value !== "abandoned") await abandonKeysClear(ctx, id, err);
   if (key === "status") {
-    if (value === "abandoned" || value === "consolidated") await queuePruneAfter(ctx, id, VERB, err);
+    if (value === "consolidated") await closeDone(ctx, id, VERB, err);
+    else if (value === "abandoned") await queuePruneAfter(ctx, id, VERB, err);
     else if (was === "abandoned") notQueuedHint(ctx, id, err);
   }
 }
