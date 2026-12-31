@@ -44,14 +44,22 @@ function knownToBaseline(args: readonly string[], value: unknown): unknown {
 }
 
 /**
- * The data with the action rows 0.51.2 does not have taken out: a new id may appear without `schema` changing, and a
- * consumer ignores the ids it does not know (schemas/json.md, "Actions"). The rows both have must still agree.
+ * The data without what 0.51.2 does not have: a new action id and a new field may appear without `schema` changing, and a
+ * consumer ignores those it does not know (schemas/json.md). Neither is stored: each reader works them out from the files it
+ * reads. The rest must still agree.
  */
 const NEW_ACTIONS: ReadonlySet<string> = new Set(["switch-to-base"]);
-function withoutNewActions(d: unknown): unknown {
+const NEW_TASK_FIELDS: ReadonlySet<string> = new Set(["route"]);
+function withoutNew(d: unknown): unknown {
   const tasks = (d as { tasks?: Array<{ actions?: Array<{ id: string }> }> } | undefined)?.tasks;
   if (!Array.isArray(tasks)) return d;
-  return { ...(d as object), tasks: tasks.map((t) => (Array.isArray(t.actions) ? { ...t, actions: t.actions.filter((a) => !NEW_ACTIONS.has(a.id)) } : t)) };
+  return {
+    ...(d as object),
+    tasks: tasks.map((t) => {
+      const known = Object.fromEntries(Object.entries(t).filter(([field]) => !NEW_TASK_FIELDS.has(field)));
+      return Array.isArray(t.actions) ? { ...known, actions: t.actions.filter((a) => !NEW_ACTIONS.has(a.id)) } : known;
+    }),
+  };
 }
 
 test("0.51.2 reads the install, the tasks, the queue, the local settings and the knowledge this code wrote, as this code reads them", async (t) => {
@@ -85,7 +93,7 @@ test("0.51.2 reads the install, the tasks, the queue, the local settings and the
     assert.equal(now.code, 0, `${args.join(" ")}: ${now.err}`);
     const then = old(args);
     assert.equal(then.code, 0, `0.51.2 ${args.join(" ")}: ${then.stderr}`);
-    assert.deepEqual(data(then.stdout, `0.51.2 ${args.join(" ")}`), knownToBaseline(args, withoutNewActions(data(now.out, args.join(" ")))), args.join(" "));
+    assert.deepEqual(data(then.stdout, `0.51.2 ${args.join(" ")}`), knownToBaseline(args, withoutNew(data(now.out, args.join(" ")))), args.join(" "));
   }
 
   // A task's own page, word for word.
@@ -129,7 +137,7 @@ test("0.51.2 reads a task that took an existing branch (task start --on-branch) 
   assert.equal(listed.code, 0, listed.err);
   const then = old(["task", "list", "--json"]);
   assert.equal(then.code, 0, then.stderr);
-  assert.deepEqual(data(then.stdout, "0.51.2 task list"), withoutNewActions(data(listed.out, "task list")));
+  assert.deepEqual(data(then.stdout, "0.51.2 task list"), withoutNew(data(listed.out, "task list")));
   const shown = await jig(dir, ["task", "show", "rb-round"], opts);
   assert.equal(shown.code, 0, shown.err);
   const before = old(["task", "show", "rb-round"]);

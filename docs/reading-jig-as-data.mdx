@@ -165,7 +165,7 @@ Each task carries what Jig knows about it:
 ```json
 {
   "id": "booking-message",
-  "class": "T1",
+  "class": "T2",
   "status": "active",
   "issue": null,
   "goal": "Show the booking reference in the confirmation message.",
@@ -179,6 +179,7 @@ Each task carries what Jig knows about it:
   "worktree": {"path": "/home/me/shop.worktrees/booking-message", "uncommitted": 2},
   "gate": null,
   "autopilot": null,
+  "route": {"stages": [{"name": "analyze", "state": "passed"}, {"name": "plan", "state": "unknown"}, {"name": "implement", "state": "passed"}, {"name": "review", "state": "passed"}, {"name": "verify", "state": "passed"}, {"name": "consolidate", "state": "current"}], "current": "consolidate"},
   "pull_request": {
     "url": "https://github.com/me/shop/pull/42",
     "state": "open",
@@ -210,6 +211,16 @@ for a task without a design approval step, `autopilot` for a task that never ran
 flags are the ones the last `jig housekeeping` run raised and that still apply, for example
 `needs-consolidation` for merged work nobody has closed yet; `data.housekeeping` says when that run
 was.
+
+`route` says which stages the task's class and depth give it, the ones `jig task route <id>` prints, and where the task stands on
+them, on autopilot or not. It is `null` for a task with no class. Each stage has a `state`: `passed`, `current`, `ahead` (not got
+to yet, or to be gone through again) or `unknown` (Jig has no record; it does not mean the stage was skipped). `route.current` is
+the name of the `current` stage, or `null`. A record is a mark a stage leaves when it starts, by autopilot or by
+`jig context resolve --task <id> --stage <stage>`; without autopilot `plan`, `design` and a repair after a review leave none, so
+the example's `plan` is `unknown`, and `current` stays at the stage before while one of them goes on. A closed task has nothing
+`current` or `ahead`. At most one stage is `current`, the one `route.current` names, except when the stage that
+goes on is not on the route: after a change of class, or a review of a T1 you asked for. Then only `route.current` names it. The full rules are in `schemas/json.md`. `route` in
+`jig metrics --json` is another thing: an array of names.
 
 In a project on the staging flow (`git.flow: staging`), each task also carries `staging`, right after
 `base_branch`: `"on"` when its work is on the staging branch on origin, `"behind"` when it has commits
@@ -1004,7 +1015,7 @@ You may add `--class` and `--domains` as a person would. The answer is the filed
 object `jig task list --json` lists for it:
 
 ```json
-{"schema":1,"revision":1792405174,"generated_at":"2026-10-19T10:22:28Z","data":{"task":{"id":"booking-message","class":null,"status":"active","issue":null,"goal":"Guests get a confirmation message after booking","knowledge_consolidated":false,"paused":false,"pause_request":null,"created_at":"2026-10-19","updated_at":"2026-10-19","branch":null,"base_branch":"main","worktree":null,"gate":null,"autopilot":null,"pull_request":null,"housekeeping_flags":[],"actions":[...]}}}
+{"schema":1,"revision":1792405174,"generated_at":"2026-10-19T10:22:28Z","data":{"task":{"id":"booking-message","class":null,"status":"active","issue":null,"goal":"Guests get a confirmation message after booking","knowledge_consolidated":false,"paused":false,"pause_request":null,"created_at":"2026-10-19","updated_at":"2026-10-19","branch":null,"base_branch":"main","worktree":null,"gate":null,"autopilot":null,"route":null,"pull_request":null,"housekeeping_flags":[],"actions":[...]}}}
 ```
 
 When the id is taken, the refusal says so in its own code, so your program can ask the person for

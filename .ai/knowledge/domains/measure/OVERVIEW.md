@@ -13,7 +13,7 @@ paths:
   - next/ts/src/core/housekeeping/ci-runs.ts
   - "next/ts/src/core/monitor/**"
   - next/ts/src/cli/monitor.ts
-reviewed_at: 2026-12-26
+reviewed_at: 2027-01-01
 ---
 # Measure
 
@@ -167,7 +167,8 @@ that path (ADR-0027).
   adr-20261217-a-receipt-names-the-session-that-signed-it), `codex.ts` (the same for Codex's session logs; `transcripts.ts`
   combines both runtimes), `executor.ts` (whether a stage handed to another runtime's process was read), `prices.ts`,
   `autopilot-journal.ts` (stretches and waits from the run's journal), `capture.ts`, `marks.ts` (stage marks of a task
-  without a run), `activity.ts` (what a stretch's transcripts say besides tokens), `ships.ts` (the line of a
+  without a run, and the record of a task's stages that `jig monitor` and `jig task list` read), `stages.ts` (the names of
+  the stages and the states the screen draws), `activity.ts` (what a stretch's transcripts say besides tokens), `ships.ts` (the line of a
   ship, and the cost after the pull request read back from the stage rows),
   `spend.ts` (the project's whole spend by day from its own transcript folders, recorded by housekeeping, and `spend`
   of `jig metrics`),
