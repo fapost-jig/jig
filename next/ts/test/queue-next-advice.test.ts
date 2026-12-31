@@ -152,7 +152,7 @@ test("next reads a task dependency by what is known of it, and lists the waits i
       "  task:w waits for task:dead_t: broken — jig queue undepend task:w --on task:dead_t",
       "  task:w waits for task:gone_t: broken — jig queue undepend task:w --on task:gone_t",
       "  task:w waits for task:open_t: open",
-      "  task:w waits for task:unk_t: unknown — jig housekeeping",
+      "  task:w waits for task:unk_t: in progress",
       "not queued: 4 tasks — jig queue set <id> --priority <p>",
       "runner: subagent (autopilot.runner)",
       "slots: 2 of 2 free (0 building)",
@@ -190,7 +190,7 @@ test("next reads only the last housekeeping run: an older merged is not a merge"
       "",
     ].join("\n"),
   );
-  has(await nextText(dir), "task:w waits for task:d: unknown");
+  has(await nextText(dir), "task:w waits for task:d: in progress");
   hk(dir, "d", "merged");
   has(await nextText(dir), "next: task:w — ");
 });
