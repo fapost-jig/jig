@@ -231,7 +231,7 @@ Archived. It never triggers deletion: semantic lifecycle has priority over TTL
 start. It only starts the TypeScript port, detached; where the project's `.ai/scripts/jig`
 cannot start the port, it does nothing. The framework owns the script; `jig init --session-hook` connects it by inserting one group
 into the Runtime's own config file, and `jig upgrade` never does (adr-20261221-jig-connects-its-hooks-into-the-runtime-config,
-which replaces ADR-0024's "never edits"). Codex has no equivalent.
+which replaces ADR-0024's "never edits"). Jig connects none in Codex.
 
 ## Notify Hook
 

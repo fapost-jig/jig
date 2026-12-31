@@ -631,7 +631,7 @@ a scheduler of its own. Pick one, or both; running it twice is harmless.
   that is there it adds one entry beside yours and changes nothing else. `jig upgrade` never adds this hook;
   a file Jig cannot edit (see "A check after each edit" below) gets the lines to add by hand from `jig init`.
   The Windows installer turns the hook on unless you pass `-NoSessionHook`.
-- **A scheduler.** Codex has no session hook. Examples for cron, macOS launchd and Linux systemd are
+- **A scheduler.** Jig connects no session hook in Codex. Examples for cron, macOS launchd and Linux systemd are
   in `.ai/templates/scheduler/`; use the project's absolute path in them.
 
 `jig status` reports whether the session hook is installed, and that it does nothing where your
