@@ -439,6 +439,29 @@ export async function coverage(
   });
 }
 
+/**
+ * For each commit of `graph` (none in the base) that `tip` reaches: the commit of the tip's first-parent line that brought
+ * it, a line commit for itself. Filled oldest landing first, so the values' first appearances run in the line's order
+ * (`settled` here, and the `staging:` lines of files.ts).
+ */
+export function landings(graph: ReadonlyMap<string, readonly string[]>, tip: string): Map<string, string> {
+  const fp: string[] = [];
+  for (let c: string | undefined = tip; c !== undefined && graph.has(c); c = (graph.get(c) as readonly string[])[0]) fp.push(c);
+  const of = new Map<string, string>();
+  for (let k = fp.length - 1; k >= 0; k--) {
+    const m = fp[k] as string;
+    of.set(m, m);
+    const stack = (graph.get(m) as readonly string[]).slice(1);
+    while (stack.length > 0) {
+      const c = stack.pop() as string;
+      if (!graph.has(c) || of.has(c)) continue;
+      of.set(c, m);
+      stack.push(...(graph.get(c) as readonly string[]));
+    }
+  }
+  return of;
+}
+
 async function revList(ctx: JigCtx, args: readonly string[]): Promise<string[]> {
   const r = await git(ctx, ctx.root, ["rev-list", ...args]);
   return r.code === 0 ? linesOf(r.stdout.toString("utf8")) : [];
@@ -454,11 +477,12 @@ export function commitsOf(ctx: JigCtx, tips: readonly string[], baseSha: string)
 
 /**
  * Which of the commits <wanted> of the staging commit <stip> (none in the base) have their work in the base, by content. Only
- * a hint is made of it, the drift report and `jig staging ack`: content cannot tell work that is in the base from work the
- * base had and lost, so nothing that sends or leaves out work may ask it. A commit is settled when a line — its own, or a
- * branch merged by the landing that brought it — is covered by the base; or when its own change is a commit of the base, or
- * the base went through it file by file (a squash into staging whose branch was rebased into the base). A commit of the base
- * older than the judged work, or already below it, does not stand for it: the work was made again, after it was undone.
+ * a hint is made of it (the drift report, `jig staging ack`, the `staging:` lines of files.ts): content cannot tell work
+ * that is in the base from work the base had and lost, so nothing that sends or leaves out work may ask it. A commit is
+ * settled when a line — its own, or a branch merged by the landing that brought it — is covered by the base; or when its own
+ * change is a commit of the base, or the base went through it file by file (a squash into staging whose branch was rebased
+ * into the base). A commit of the base older than the judged work, or already below it, does not stand for it: the work was
+ * made again, after it was undone.
  */
 export async function settled(ctx: JigCtx, baseSha: string, stip: string, wanted: readonly string[]): Promise<Set<string>> {
   const done = new Set<string>();
@@ -473,21 +497,7 @@ export async function settled(ctx: JigCtx, baseSha: string, stip: string, wanted
   const want = wanted.filter((w) => graph.has(w));
   if (want.length === 0) return done;
 
-  // What each landing on staging's first-parent line brought, oldest landing first (as the drift report dates it).
-  const fp: string[] = [];
-  for (let c: string | undefined = stip; c !== undefined && graph.has(c); c = (graph.get(c) as string[])[0]) fp.push(c);
-  const landOf = new Map<string, string>();
-  for (let k = fp.length - 1; k >= 0; k--) {
-    const m = fp[k] as string;
-    landOf.set(m, m);
-    const stack = (graph.get(m) as string[]).slice(1);
-    while (stack.length > 0) {
-      const c = stack.pop() as string;
-      if (!graph.has(c) || landOf.has(c)) continue;
-      landOf.set(c, m);
-      stack.push(...(graph.get(c) as string[]));
-    }
-  }
+  const landOf = landings(graph, stip);
 
   const tips = new Set(want);
   for (const w of want) {

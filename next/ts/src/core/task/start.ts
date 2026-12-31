@@ -12,6 +12,7 @@ import { trimStart } from "../storage/flat.ts";
 import { ShareRefused, carryInto, shareArg } from "./bootstrap.ts";
 import { git, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
+import { realNow } from "../forge/net.ts";
 import { freshBaseRef } from "../git/fresh.ts";
 import { baseRef } from "../git/read.ts";
 import { isAncestor, sha as refSha } from "../git/refs.ts";
@@ -124,6 +125,21 @@ interface Start {
   readonly staging: boolean;
 }
 
+/** How long `task start` waits for the staging branch: it only feeds a hint, and the task starts without it. */
+const STAGING_FETCH_SECONDS = 15;
+
+/** origin/staging refreshed for a task that will land there, for the `staging:` lines of `jig context` (core/staging/files.ts). */
+async function fetchStaging(ctx: JigCtx, forge: Forge): Promise<void> {
+  const staging = await stagingInUse(ctx);
+  if (staging === undefined) return;
+  forge.deadline.at = realNow() + STAGING_FETCH_SECONDS;
+  try {
+    await forge.fetchBranches(VERB, [staging]);
+  } finally {
+    forge.deadline.at = undefined;
+  }
+}
+
 /**
  * `_task_start_base <id>`: the base the task is cut from, refreshed from origin; every way a phase could land on main dies.
  * With <finish> the task finishes the epic of its spec: cut from the epic, and its base is the base branch (on the direct flow
@@ -167,6 +183,7 @@ async function startBase(ctx: JigCtx, id: string, finish: boolean, err: Say): Pr
       throw die(`task start: epic ${base} of spec ${spec} exists neither here nor on origin; push it, or create it with \`jig spec epic ${spec}\``);
     }
   }
+  if (finish || base === def) await fetchStaging(ctx, forge);
   return { cut: base, base: finish ? def : base, staging: cfg(ctx, ctx.keys, "git.flow", "direct") === "staging" };
 }
 

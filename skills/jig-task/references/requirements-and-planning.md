@@ -40,3 +40,19 @@ knows where it leads. Once it is written, show it to the user verbatim
 ([show the document](show-the-document.md)). For T2 that adds no stop to the route.
 At full depth a T2 plan is then read in a fresh context before implement, as
 [plan check](plan-check.md) says. A T3/T4 design is read the same way, at either depth, before its gate.
+
+## When staging already changed a file
+
+On the staging flow `jig context resolve --task <id> --files <files>` prints `staging:` lines: files the
+base does not have as staging does, and what brought the work there. Answer each file in the plan, the
+design or the analysis; on T0 and on the hotfix route, in the report and the pull request. Say which of
+these:
+
+- **Wait** until that work is in the base: `jig task pause <id> --reason <why>`; `jig queue depend` only
+  for a task of this clone.
+- **Merge that task's clean branch** into this one: its work then reaches the base with this task's.
+- **Write against the base**, and name what stays open until the other work is merged and how it will be
+  checked then. An unattended run takes this one.
+
+Never cut the branch from staging or merge staging into it. When a new file comes into the change, run
+`resolve` again with it.

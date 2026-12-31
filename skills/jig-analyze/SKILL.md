@@ -42,6 +42,9 @@ points the knowledge names.
   before in those files: each is a risk for the table. When the change adds a state, build its
   [transition table](../jig-task/references/likely-findings.md#a-new-state-the-transition-table)
   first; its rows that break are risks for the table.
+  On the staging flow, `jig context resolve --task <id> --stage analyze --files <files you expect to change>`
+  may print `staging:` lines: work waiting on staging in those files. Answer each, as
+  [requirements guidance](../jig-task/references/requirements-and-planning.md#when-staging-already-changed-a-file) says.
 
 Run the [ambiguity sweep](references/ambiguity.md) and identify criteria/behavior deltas
 using [requirements guidance](../jig-task/references/requirements-and-planning.md).

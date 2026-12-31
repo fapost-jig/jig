@@ -8,7 +8,7 @@ domains:
   - housekeeping
 paths: []
 summary: Why the staging drift report counts only the person's own commits (author email or name against the clone's git author) and stops naming them once jig staging ack records them by patch-id in .ai/runtime/staging-acked; the staging-unowned item carries commits, list and ack.
-reviewed_at: 2026-12-14
+reviewed_at: 2026-12-31
 ---
 # Staging work no task holds is reported to its own author until acknowledged
 
@@ -80,3 +80,8 @@ known once, and only new ones are reported after that.
   branch on origin does not hold its commits; only authorship keeps them out of the person's count.
 
 > **Amended 2026-12-14** (adr-20261214-work-on-staging-is-told-by-content-where-ancestry-is-silent). A squash promotion no longer stays in the count: the report tells it from drift by content, before anything is acknowledged.
+
+> **Amended 2026-12-31** (adr-20261231-staging-divergence-is-named-in-context). "Other people's commits are shown
+> nowhere" and "a colleague's commit on the staging branch is invisible to everyone but its author" are about the reports
+> of staging's state: the drift report, `jig status`, housekeeping and `jig staging ack`. `jig context resolve` for a task
+> names, by its landing on staging, work of anyone that changed a file the task is about to change.

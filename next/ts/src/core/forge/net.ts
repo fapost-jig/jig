@@ -1,6 +1,6 @@
 // A call that reaches the network, bounded while a deadline stands (scripts/lib/common.sh: jig_net, _JIG_NET_DEADLINE,
 // _JIG_NET_CALL). Unbounded while no deadline is set. With one, a call runs at most min(JIG_NET_CALL, what is left
-// before the deadline) seconds and is cut off (SIGTERM, exit 124, one line on stderr naming the cut-off); past the
+// before the deadline) seconds and is cut off with what it started (SIGTERM, exit 124, one line on stderr naming the cut-off); past the
 // deadline it is not started. What it printed comes back stderr first, stdout last: a caller that reads both takes its
 // answer from the last line (the URL `gh pr create` prints).
 

@@ -345,7 +345,8 @@ calls conflicting with the base. Read from git by branch name and from the forge
 (adr-20261112-the-staging-drift-report-is-read-from-git-by-branch-name); the acknowledgements alone
 are kept, in the clone
 (adr-20261113-staging-work-is-reported-to-its-own-author-until-acknowledged). Not the drift of an
-install (`jig status`'s `drift:` line).
+install (`jig status`'s `drift:` line), and not the `staging:` lines of `jig context resolve`, which name
+the files of a task that staging already changed (adr-20261231-staging-divergence-is-named-in-context).
 
 ## Parked
 
