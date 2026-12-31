@@ -704,6 +704,14 @@ be written as the guard prints it, with a leading `./`, or as an absolute path i
 while any of it is unacknowledged (a T0 task is only warned).
 [How context works](/under-the-hood#knowledge-and-what-an-agent-reads).
 
+At the stages `review` and `architecture-review` the guard also lists, whether it passes or fails, the
+rule documents that have no acknowledgement at a review stage: `RULES.md`, the bound documents of type
+`rule` or `convention`, and `ARCHITECTURE.md` at `architecture-review`. The list covers the task's whole
+change even when `--files` narrows the call, it gives the command that records them, and it does not
+change the exit code. `jig task receipt <id> --stage …` writes the receipt and then warns with the same
+list. An acknowledgement made at a review stage stays one when the document is acknowledged again at
+another stage or at none, until the document changes; `--revoke` removes it.
+
 When the call names files with `--files` (or the checkout has changed files; a fresh branch has none, so pass the files you plan to touch), `jig context` and `jig context resolve` also print
 `finding:` lines: what review found before in those files in other tasks, such as
 `finding:   P1 src/x.ts:371  a lock is taken twice  [old-task F1, 2026-11-20]`. Only P0 to P2 findings that are not

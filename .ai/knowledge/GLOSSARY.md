@@ -408,7 +408,8 @@ The per-task record of documents the Agent stated it has read:
 the acknowledgement was made at (`-` for none). Transient and never committed. It records a claim
 of reading, not comprehension; a claim is withdrawn with `acknowledge --revoke` (ADR-0015 as
 amended). `status ready` reads it too: a document the task's own change binds, with no current acknowledgement, refuses
-a T1–T4 task (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds).
+a T1–T4 task (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds). An acknowledgement made at a review
+stage stays while the document is unchanged, and the guard and the receipt name the rule documents that have none.
 Informal synonyms: acknowledgements, read tracking.
 
 ## Task Link

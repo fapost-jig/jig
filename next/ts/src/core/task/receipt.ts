@@ -14,6 +14,8 @@ import { git, text } from "../exec.ts";
 import type { ExecResult } from "../exec.ts";
 import { baseRef, currentBranch } from "../git/read.ts";
 import { hashList, stdinHash } from "../git/hash.ts";
+import { unreadRulesText } from "../context/rules.ts";
+import { reviewStage } from "../context/selectors.ts";
 import { resolvePathsIn } from "../context/stateless.ts";
 import { taskWorktrees, worktreeFor } from "../housekeeping/worktree.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
@@ -800,6 +802,21 @@ async function sinceReview(ctx: JigCtx, id: string, format: string, emit: (b: st
   return rc;
 }
 
+/**
+ * The receipt is written; the rule documents no reviewer has acknowledged are only warned about, in the checkout that
+ * holds the task's change. A list that cannot be made is a warning of one line, never a refusal.
+ */
+async function warnUnreadRules(ctx: JigCtx, id: string, stage: string, err: (t: string) => void): Promise<void> {
+  try {
+    const dir = await reviewDir(ctx, id);
+    if (dir === undefined) return;
+    const text = await unreadRulesText(ctx, id, stage, dir, err);
+    if (text !== "") err(`jig: warning: task receipt: ${text}`);
+  } catch (e) {
+    err(`jig: warning: task receipt: the rule documents with no review acknowledgement could not be listed: ${e instanceof Error ? e.message : String(e)}\n`);
+  }
+}
+
 /** `jig task receipt <id> --stage review|architecture-review | --check | --since-review [--format report|paths]`. */
 export async function taskReceipt(ctx: JigCtx, args: readonly string[], emit: (b: string | Buffer) => void, err: (t: string) => void): Promise<number> {
   if (args.length < 1) throw usageError(taskUsage("receipt") as string);
@@ -866,9 +883,10 @@ export async function taskReceipt(ctx: JigCtx, args: readonly string[], emit: (b
     return r.rc;
   }
   if (!hasStage) throw usageError(taskUsage("receipt") as string);
-  if (stage !== "review" && stage !== "architecture-review") {
+  if (!reviewStage(stage)) {
     throw die(`task receipt: invalid stage: ${stage} (expected review|architecture-review)`);
   }
   await receiptWrite(ctx, id, stage, emit, err);
+  await warnUnreadRules(ctx, id, stage, err);
   return 0;
 }

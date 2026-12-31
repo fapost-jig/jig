@@ -84,7 +84,8 @@ report and files. The coordinator records it with the plain `--stage`; the revie
 task as not known, because its review runtime (`executor_review_runtime`) is another runtime, so the
 coordinator's own transcript does not make it the author's. A finding against a `*.local.md` rule is left out of the ledger and goes in
 the coordinator's own report (`jig-review` §1); a finding both axes' reports name is entered
-once. Check `jig task findings` and receipt freshness before continuing.
+once. Check `jig task findings` and receipt freshness before continuing. The coordinator does not
+`acknowledge` rules for the process: the receipt's warning about unread rule documents then stands.
 If implementation changed after the review, start a new reviewer process and replace the
 receipt. An empty or malformed report is failure, not a clean review.
 

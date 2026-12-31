@@ -27,7 +27,9 @@ Keep the paths in a shell variable, not in a file, and inspect all change layers
 [scope reference](../jig-review/references/change-scope.md) used by code review. Read and
 acknowledge pending knowledge (`--stage architecture-review`) before the guard; a pass that
 says `none acknowledged at architecture-review` rests on the implementer's claims, as
-[jig-review](../jig-review/SKILL.md) §1 says. Check the acceptance map for omitted
+[jig-review](../jig-review/SKILL.md) §1 says. Before the diff, also read the rule documents the
+guard lists as unacknowledged at a review stage (`ARCHITECTURE.md` among them here), over the whole
+diff, and run the `acknowledge` command it prints. Check the acceptance map for omitted
 requirements too. Use a separate `jig context --task <id> --all` inspection when historical
 or rejected decisions matter; diagnostic history is not binding accepted knowledge.
 

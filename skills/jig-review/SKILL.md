@@ -30,6 +30,13 @@ which stages the acknowledgements it took were made; `none acknowledged at revie
 passed on the implementer's claims, not yours — read what binds the diff yourself. Never
 acknowledge what you did not read; withdraw such a claim with `--revoke`.
 
+At a review stage the guard also lists the rule documents nobody has acknowledged at one:
+`RULES.md` and the bound documents of type `rule` or `convention`. The list is of the task's whole
+diff, even where an allowlist narrowed yours. Before the diff, the Standards reader reads the ones it
+names and runs the `acknowledge` command it prints; the Behaviour reader leaves them to Standards
+and does not acknowledge them, pending or not: an acknowledged rule is no longer on the list.
+The receipt warns about any still unread.
+
 Rules also live outside what `jig context` resolves: `AGENTS.md`, `CLAUDE.md`,
 `CONTRIBUTING.md`, `.ai/guidelines/`, and linter and formatter configuration. A file git does not
 track — `CLAUDE.local.md`, say — is absent from a task worktree: read it in the main checkout, the

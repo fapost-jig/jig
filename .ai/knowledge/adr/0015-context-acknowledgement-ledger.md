@@ -6,7 +6,7 @@ date: 2026-09-09
 domains:
   - context
 paths: []
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-31
 summary: Why reading knowledge is acknowledged per task, and what that ledger does not prove.
 ---
 # ADR-0015: Reading knowledge is acknowledged in a per-task ledger, and the ledger claims nothing more
@@ -136,3 +136,7 @@ anyone reports it as more than one.
 > (adr-20261218-status-ready-waits-for-the-knowledge-the-change-binds). The sentence "T0 and T1 deliberately have no
 > workspace" no longer holds: `jig task new` files every class with a workspace and a state, so every filed task has a
 > ledger; the guard's "no task workspace" answer is now the answer for a call with no task at all.
+
+> **Amendment (2026-12-31, task `receipt-needs-review-guard`).** `acknowledge` at a stage that is not a review stage, or at
+> none, keeps the line of a document acknowledged at `review` or `architecture-review` while its content is unchanged, and says how many it kept;
+> a changed document is recorded anew and `--revoke` still removes the line. Nothing is refused on the stage.

@@ -45,6 +45,11 @@ export interface Selectors {
   readonly all: boolean;
 }
 
+/** The stages a receipt is signed at. Not `isReviewStage` (core/metrics/autopilot-journal.ts), which also counts `independent-review`. */
+export function reviewStage(stage: string): boolean {
+  return stage === "review" || stage === "architecture-review";
+}
+
 /** `jig_valid_stage`. */
 export function validStage(stage: string): boolean {
   return [

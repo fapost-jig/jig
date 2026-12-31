@@ -17,6 +17,7 @@ import { ledgerLines, linkedDocs } from "./linked.ts";
 import { globalPaths, readRows } from "./resolve.ts";
 import { requiredRows } from "./required.ts";
 import type { Row } from "./required.ts";
+import { reviewStage } from "./selectors.ts";
 import type { Selectors } from "./selectors.ts";
 
 export interface AcknowledgeOptions {
@@ -162,11 +163,16 @@ export async function acknowledge(ctx: JigCtx, o: AcknowledgeOptions, stdin: () 
   }
 
   const lines: string[] = [];
+  // A review acknowledgement of a document another stage records again: it stays while the content is the same.
+  const reviewed = new Map<string, { hash: string; line: string }>();
   for (const l of existing ?? []) {
     const { hash, rel, rest } = splitLedgerLine(l);
-    if (rel === "" || norm.includes(rel)) continue;
-    lines.push(rest !== "" ? `${hash}\t${rel}\t${rest}` : `${hash}\t${rel}`);
+    if (rel === "") continue;
+    const line = rest !== "" ? `${hash}\t${rel}\t${rest}` : `${hash}\t${rel}`;
+    if (!norm.includes(rel)) lines.push(line);
+    else if (reviewStage(rest) && !reviewStage(o.stage)) reviewed.set(rel, { hash, line });
   }
+  let kept = 0;
   const stage = o.stage === "" ? "-" : o.stage;
   if (!o.revoke) {
     let hashed;
@@ -175,14 +181,21 @@ export async function acknowledge(ctx: JigCtx, o: AcknowledgeOptions, stdin: () 
     } catch {
       throw die("context acknowledge: could not hash the documents");
     }
-    for (const h of hashed) lines.push(`${h.hash}\t${h.path}\t${stage}`);
+    for (const h of hashed) {
+      const old = reviewed.get(h.path);
+      if (old !== undefined && old.hash === h.hash) {
+        lines.push(old.line);
+        kept += 1;
+      } else lines.push(`${h.hash}\t${h.path}\t${stage}`);
+    }
   }
   const body = sortBytes(lines).map((l) => `${l}\n`).join("");
   if (!writeViaTemp(ledger, body)) throw die(`context acknowledge: cannot write ${ledger}`);
-  const n = norm.length;
+  const n = norm.length - kept;
+  const tail = kept === 0 ? "" : `; ${kept} kept their review acknowledgement`;
   if (o.revoke) out.out(`revoked ${n} document(s) for ${task}\n`);
-  else if (stage === "-") out.out(`acknowledged ${n} document(s) for ${task}\n`);
-  else out.out(`acknowledged ${n} document(s) for ${task} at ${stage}\n`);
+  else if (stage === "-") out.out(`acknowledged ${n} document(s) for ${task}${tail}\n`);
+  else out.out(`acknowledged ${n} document(s) for ${task} at ${stage}${tail}\n`);
 }
 
 /**

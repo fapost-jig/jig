@@ -9,8 +9,9 @@ domains:
 paths:
   - next/ts/src/core/task/contextgate.ts
   - next/ts/src/core/context/diff.ts
+  - next/ts/src/core/context/rules.ts
 summary: Why status ready refuses while the documents the guard tracks for the task's own change, in its branch's checkout, are unacknowledged at any stage, and who is only warned.
-reviewed_at: 2026-12-18
+reviewed_at: 2026-12-31
 ---
 # `status ready` waits until the knowledge the task's own change binds has been acknowledged
 
@@ -94,3 +95,14 @@ This amends ADR-0015 (the guard stays a step of the stages, and `status ready` n
   again, since ship reads only the status — as with red first and the route evidence.
 - Tasks filed before this version are warned, not refused.
 - Undoing it: remove the call in `signoffGates`; `context_guard: required` in task states is then read by nothing.
+
+## Amendment (2026-12-31): the review receipt warns, it does not refuse
+
+The check this record left to the task `receipt-needs-review-guard` is a warning. At `review` and `architecture-review`
+`jig context guard` lists the rule documents of the task's whole change (`RULES.md`, the bound documents of type `rule`
+or `convention`, at `architecture-review` also `ARCHITECTURE.md`) that have no current acknowledgement made at one of
+those two stages, and `jig task receipt --stage` warns with the same list after it has written the receipt
+(`core/context/rules.ts`, over `diffSelectors` and `acknowledgements`). No exit code, state key or format changes, and a
+list that cannot be made is one line on stderr. The record is written by the reader it binds, which
+`convention-required-records` calls weak, so it is not required: the machine only computes what is still unread.
+Refusing is left to a person (ADR-0015).

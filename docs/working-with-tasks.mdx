@@ -333,6 +333,13 @@ Closing a fixed P2 with `jig task receipt --fixes` signs the receipt again over 
 
 A task of the highest risk class (T4) cannot be finished without such a pinned review at all.
 
+A reviewer is told which rules are still unread. `jig context guard --stage review` (or
+`architecture-review`), run when the review starts, lists the rule documents the change binds that no
+review stage has acknowledged: `RULES.md`, the rules and conventions for the changed files, and
+`ARCHITECTURE.md` for an architecture review. Writing the receipt warns with the same list. Nothing is
+refused, and the receipt is written either way. A review by another runtime's process gets the warning
+too, since the coordinator does not acknowledge for it.
+
 The receipt also records which Claude Code session signed it and when. Where the transcripts of that session
 show the review was signed in the same place the task's change was written (the main thread that edited the files,
 or a coordinator whose helper did), the review is the author's: `status ready`, the knowledge decision and shipping
