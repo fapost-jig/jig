@@ -247,7 +247,7 @@ test("next reads an epic dependency by its roadmap, and a spec it does not have 
   const dir2 = project(t, HEAD + item("epic:s", "-", 100, "-") + dep("epic:s", "task:z", "first") + item("task:a", "epic:s", 100, "1"));
   task(dir2, "a", { status: "active" });
   task(dir2, "z", { status: "active", branch: "b", base_commit: "c" });
-  assert.match(await next(dir2), /^next: none — every queued task waits for a dependency\n {2}epic:s waits for task:z: unknown — jig housekeeping\n/);
+  assert.match(await next(dir2), /^next: none — every queued task waits for a dependency\n {2}epic:s waits for task:z: in progress\n/);
 });
 
 test("next blocks what a watcher cannot start: a stopped run, a stub, a release, a run that ended not merged", async (t) => {
