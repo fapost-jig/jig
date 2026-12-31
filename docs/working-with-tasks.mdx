@@ -368,7 +368,8 @@ T3/T4 design) and the review check the list against the code.
 that cannot fail (it guards behaviour that was already right) is skipped on purpose with
 `jig task red <id> --skip <file> --reason <text>`. For T2 and up, `jig task set <id> status ready` refuses
 while a test is neither proven nor skipped; for T1 it only warns; and a task filed before this check was
-introduced is warned, not refused. An autopilot run lists every skip, with its reason, in its report and in
+introduced is warned, not refused. A T2 or higher task with no such table, or one whose backticks name no
+file, is warned how to write it. An autopilot run lists every skip, with its reason, in its report and in
 the pull request, as a decision made without you.
 
 ### The knowledge the change binds
