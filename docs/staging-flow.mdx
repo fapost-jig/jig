@@ -474,6 +474,51 @@ the next promote refuses and, if the open promotion has auto-merge on, switches 
 A fix pushed to the task's branch by hand while auto-merge is on still reaches the main branch on
 green CI, so close the promotion before shipping a fix to staging, as the refusal says.
 
+## When staging already changed your files
+
+A task's branch is cut from the main branch, so what waits on staging is not in it. When a task is
+about to change a file that staging already changed, `jig context resolve --task <id> --files <files>`
+says so before any code is written, and names the merge or commit that brought the work to staging
+(`SHIP-12` here, already on staging; `SHIP-20` about to start):
+
+```text
+jig context resolve --task SHIP-20 --stage analyze --files src/Label.php
+```
+
+```text
+global:    .ai/knowledge/GLOSSARY.md
+global:    .ai/knowledge/ARCHITECTURE.md
+global:    .ai/knowledge/RULES.md
+staging:   src/Label.php  changed on staging, not in master: 4aff24c 2026-12-31 "Merge pull request #4 from acme/task/SHIP-12"
+staging:   compared with origin/staging as last fetched (4aff24c); say in the plan, the design or the analysis how each file lives with this: wait until that work is in master, merge that task's clean branch into this one, or write what stays open until then; never cut the branch from staging or merge staging into it
+workspace: .ai/workspace/tasks/SHIP-20/task.md
+```
+
+The agent answers each file in the plan, the design or the analysis (on a trivial task or a hotfix,
+in its report and the pull request): wait until that work reaches the main branch (`jig task pause`),
+merge that task's clean branch into this one (its work then goes to the main branch with yours), or
+write the change against the main branch and say what stays open until the other work arrives, and
+how it will be checked then. A run that asks nothing takes the last.
+
+It is a hint: no command refuses a task because of it.
+
+- **It compares with origin's staging branch as last fetched.** `jig task start` fetches it, waiting
+  at most 15 seconds; `jig context` never fetches. The line names the commit it compared with.
+- **It says nothing** when the task has already been shipped, at review, verification and
+  consolidation, for a task of an epic, and for a round of fixes on an open pull request.
+- **It leaves out work the main branch already has,** telling that by content, so a squash promotion
+  is usually not named. When that would mean following a line of more than 200 commits (work squashed or committed straight
+  to a staging branch that far from the main one), or judging more than 50, the names are printed
+  without that check, and one more line says that some may already be in the main branch. The same
+  happens when the check fails, and in a partial clone, where comparing would download files.
+- **The check has two limits.** Work promoted by a squash and then reverted in the main branch is not
+  named, though staging still has it. Two rounds of a task squashed into staging separately and
+  promoted as one squash may be named, though the main branch has them.
+- **It says when it cannot tell**, in one line: no `origin/staging` (with the `git fetch` that gets it),
+  a shallow clone, or no common ancestor.
+- **Not named:** work that exists only as a conflict resolution in a merge on staging, and files a
+  task first touches in fixes after it was shipped.
+
 ## Watch the staging branch
 
 `jig status` reports how staging and the main branch drift apart:

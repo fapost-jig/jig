@@ -11,6 +11,7 @@ import { readFindingLines } from "../metrics/store.ts";
 import { paths } from "../os/paths.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
+import { cut } from "../text.ts";
 
 /** The most findings named for one file, and in one call. */
 export const PER_FILE = 3;
@@ -80,8 +81,7 @@ export function collect(ctx: JigCtx): Finding[] {
 
 /** The first line of a summary, cut to `SUMMARY_CHARS` characters with an ellipsis. */
 function shortSummary(s: string): string {
-  const first = [...(s.split(/\r?\n/)[0] ?? "").trim()];
-  return first.length <= SUMMARY_CHARS ? first.join("") : `${first.slice(0, SUMMARY_CHARS - 1).join("")}…`;
+  return cut((s.split(/\r?\n/)[0] ?? "").trim(), SUMMARY_CHARS);
 }
 
 const severityRank = (s: string): number => SEVERITIES.indexOf(s);

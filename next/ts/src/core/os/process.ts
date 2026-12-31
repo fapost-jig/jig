@@ -25,7 +25,10 @@ export interface RunOpts {
   readonly input?: string | Buffer | undefined;
   /** The child takes this process's own stdin, stdout and stderr (a command that is the program it runs, `jig gh`). */
   readonly inherit?: boolean | undefined;
-  /** Milliseconds after which the child is sent SIGTERM (git takes its own `.lock` files away on TERM); none when absent. */
+  /**
+   * Milliseconds after which the child and what it started are sent SIGTERM (git takes its own `.lock` files away on TERM)
+   * and the call is answered without waiting for the output to be closed (cutOff); none when absent.
+   */
   readonly timeoutMs?: number | undefined;
 }
 
@@ -345,6 +348,89 @@ export function planProgram(name: string, args: readonly string[], env: Env, pla
 
 // --- running ---------------------------------------------------------------------
 
+/** How long a program that was sent SIGTERM has to end and close its output before what is left of its tree is killed. */
+const CUT_GRACE_MS = 500;
+
+/** Every process's parent, by `/proc` (Linux) or `ps`; empty when the machine does not say. */
+function parentsOfAll(): [pid: number, parent: number][] {
+  try {
+    return fs.readdirSync("/proc").flatMap((name): [number, number][] => {
+      if (!/^[0-9]+$/.test(name)) return [];
+      try {
+        // `pid (name) state ppid …`, and the name may hold blanks and parentheses.
+        const stat = fs.readFileSync(`/proc/${name}/stat`, "utf8");
+        return [[Number(name), Number(stat.slice(stat.lastIndexOf(")") + 2).split(" ")[1])]];
+      } catch {
+        return [];
+      }
+    });
+  } catch {
+    const listed = spawnSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf8", timeout: 2000 });
+    return (listed.stdout ?? "").split("\n").flatMap((line): [number, number][] => {
+      const [pid, parent] = line.trim().split(/ +/).map(Number);
+      return pid === undefined || parent === undefined ? [] : [[pid, parent]];
+    });
+  }
+}
+
+/** Everything `pid` started that is still below it: a process that lost its parent, a daemon among them, is not. */
+function descendantsOf(pid: number): number[] {
+  const all = parentsOfAll();
+  const found = [pid];
+  for (let i = 0; i < found.length; i++) {
+    for (const [child, parent] of all) if (parent === found[i] && !found.includes(child)) found.push(child);
+  }
+  return found.slice(1);
+}
+
+function signalQuietly(pid: number, signal: NodeJS.Signals): void {
+  try {
+    process.kill(pid, signal);
+  } catch {
+    // gone already
+  }
+}
+
+/**
+ * The limit of `runProgram`: stop `child` with what it started, then call `answer` once, after `close` or `CUT_GRACE_MS`,
+ * whichever is first. `close` alone may never come: it waits for every holder of the pipes (`git-remote-http` or ssh left
+ * behind by `git fetch`). The child stays in this process's group and session, so that Ctrl-C and a credential prompt work
+ * as before; its tree is therefore found by parent (on Windows `taskkill /T`), and looked up before anything is signalled,
+ * since a child's parent is forgotten when it ends. A child that has already ended is left alone, and so is what it left
+ * behind. Returns what clears the timer.
+ */
+function cutOff(child: ReturnType<typeof spawn>, platform: Platform, answer: () => void): () => void {
+  const pid = child.pid;
+  const running = pid !== undefined && child.exitCode === null && child.signalCode === null;
+  let below: number[] = [];
+  if (running && platform === "win32") stopTree(pid, "SIGTERM", platform);
+  else if (running) {
+    below = descendantsOf(pid);
+    for (const p of below) signalQuietly(p, "SIGTERM");
+    child.kill("SIGTERM");
+  }
+  let done = false;
+  const finish = (): void => {
+    if (done) return;
+    done = true;
+    clearTimeout(grace);
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    for (const p of below) signalQuietly(p, "SIGKILL");
+    child.stdin?.destroy();
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    child.unref();
+    answer();
+  };
+  // With nothing to stop, the wait is only for what is already in the pipes to be read.
+  const grace = setTimeout(finish, running ? CUT_GRACE_MS : 100);
+  child.once("close", finish);
+  return () => {
+    done = true;
+    clearTimeout(grace);
+  };
+}
+
 /** Start `name` with `args`; resolves with the exit status and both outputs as bytes, rejects with `failed` when it cannot be started. */
 export function runProgram(name: string, args: readonly string[], opts: RunOpts = {}): Promise<RunResult> {
   const platform = hostPlatform();
@@ -369,35 +455,32 @@ export function runProgram(name: string, args: readonly string[], opts: RunOpts 
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let timedOut = false;
+    let release: (() => void) | undefined;
+    const answer = (): void => {
+      // A child cut off that has not ended yet has neither: 128, as one that died of a signal.
+      const code = child.exitCode ?? (child.signalCode === null && !timedOut ? 1 : 128);
+      resolve({ code, stdout: Buffer.concat(out), stderr: Buffer.concat(err), ...(timedOut ? { timedOut: true } : {}) });
+    };
     const timer =
       opts.timeoutMs === undefined
         ? undefined
         : setTimeout(() => {
             timedOut = true;
-            child.kill("SIGTERM");
+            release = cutOff(child, platform, answer);
           }, Math.max(0, opts.timeoutMs));
     child.on("error", (e) => {
       if (timer !== undefined) clearTimeout(timer);
+      release?.();
       reject(new JigError("failed", `cannot run ${name}: ${e.message}`));
     });
-    if (opts.inherit === true) {
-      child.on("close", (code, signal) => {
-        if (timer !== undefined) clearTimeout(timer);
-        resolve({ code: code ?? (signal ? 128 : 1), stdout: Buffer.alloc(0), stderr: Buffer.alloc(0), ...(timedOut ? { timedOut: true } : {}) });
-      });
-      return;
-    }
+    child.on("close", () => {
+      if (timer !== undefined) clearTimeout(timer);
+      // Cut off: `cutOff` answers, once it has stopped what is left.
+      if (!timedOut) answer();
+    });
+    if (opts.inherit === true) return;
     child.stdout?.on("data", (chunk: Buffer) => out.push(chunk));
     child.stderr?.on("data", (chunk: Buffer) => err.push(chunk));
-    child.on("close", (code, signal) => {
-      if (timer !== undefined) clearTimeout(timer);
-      resolve({
-        code: code ?? (signal ? 128 : 1),
-        stdout: Buffer.concat(out),
-        stderr: Buffer.concat(err),
-        ...(timedOut ? { timedOut: true } : {}),
-      });
-    });
     // A child that exits before reading its input closes the pipe: not an error here.
     child.stdin?.on("error", () => {});
     child.stdin?.end(opts.input);

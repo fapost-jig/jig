@@ -1,7 +1,8 @@
 // `jig context resolve`: what must be read before the files are changed (ctx_resolve in scripts/lib/context.sh).
 // Prints the global documents, the required ones (a stub through its source), with `--catalog` the ones on offer,
-// the task's workspace, its linked documents and its place in the queue. A named task entering a named stage
-// honours a pause asked of it first, and exits 4; one that is entered is marked for the task's metrics.
+// what staging already changed in the task's files (core/staging/files.ts), the task's workspace, its linked documents and
+// its place in the queue. A named task entering a named stage honours a pause asked of it first, and exits 4; one that is
+// entered is marked for the task's metrics.
 
 import { nowUtc, today } from "../clock.ts";
 import type { JigCtx, Output } from "../context.ts";
@@ -9,6 +10,7 @@ import { list, readPath, scalar } from "../knowledge/docs.ts";
 import { markStage } from "../metrics/marks.ts";
 import { pauseRequest } from "../queue/read.ts";
 import { byteCompare } from "../storage/bytes.ts";
+import { stagingFileLines } from "../staging/files.ts";
 import { GLOBAL_DOCS, documentFrontmatter, isFileAt } from "../storage/knowledge.ts";
 import { readQueueLines } from "../storage/queue.ts";
 import { readStateValue } from "../storage/state-read.ts";
@@ -170,6 +172,7 @@ export async function resolveContext(ctx: JigCtx, s: Selectors, out: Output): Pr
     }
   }
   text += pastFindingLines(ctx, s.files.split("\n"), s.task);
+  text += await stagingFileLines(ctx, s.task, s.files.split("\n"), s.stage);
   for (const w of workspacePaths(ctx, s.task)) text += `${pad10("workspace:")} ${w}\n`;
   text += await linkedLines(ctx, s.task);
   if (s.task !== "") text += queueLines(ctx, s.task);

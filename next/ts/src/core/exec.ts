@@ -33,7 +33,7 @@ export interface ExecOpts {
   readonly input?: string | Buffer;
   /** The child takes this process's stdin, stdout and stderr; the result's outputs are then empty. */
   readonly inherit?: boolean;
-  /** Milliseconds after which the program is cut off (SIGTERM); unbounded when absent. */
+  /** Milliseconds after which the program and what it started are cut off (SIGTERM) and the call returns; unbounded when absent. */
   readonly timeoutMs?: number;
   /**
    * The call writes only the throwaway index its `env` names in `GIT_INDEX_FILE`, and objects: only `reviewTrees` says so. With

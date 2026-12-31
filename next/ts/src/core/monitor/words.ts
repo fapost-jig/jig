@@ -4,10 +4,13 @@
 // a path that is there, in the clone or the runtime's scratch folder, and of it only the last part, of a folder the last two (`Named`).
 
 import { paths } from "../os/paths.ts";
+import { oneLine } from "../text.ts";
 import { foldersOf, placed, programName } from "./commands.ts";
 import type { Placed } from "./commands.ts";
 import { testsRunBy } from "./tests.ts";
 import type { TestsRun } from "./tests.ts";
+
+export { oneLine };
 
 export interface StepWords {
   readonly text: string;
@@ -267,17 +270,4 @@ export function jigCommand(words: readonly string[]): string {
   const [first, second] = words;
   if (!plain(first)) return "jig";
   return GROUPS.has(first) && plain(second) ? `jig ${first} ${second}` : `jig ${first}`;
-}
-
-/**
- * A text of somebody else's made safe to draw: one line, no escape sequence, no control character and none of the marks that
- * reorder, hide or restyle text, so it can neither move the cursor nor pass for another part of the screen.
- */
-export function oneLine(text: string): string {
-  return text
-    .replace(/\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007\u001b]*(?:\u0007|\u001b\\)?|.)/g, "")
-    .replace(/[\t\r\n\u0085\u2028\u2029]+/g, " ")
-    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2069\ufe00-\ufe0f\ufeff\u{1f3fb}-\u{1f3ff}]/gu, "")
-    .replace(/ {2,}/g, " ")
-    .trim();
 }

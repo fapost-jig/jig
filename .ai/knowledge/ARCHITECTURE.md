@@ -85,7 +85,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   taking a context (`root`, `exec`, `clock`, `env`); `src/core/os/` is the only code that reaches
   the operating system — `paths.ts` (one path form: `/`, `C:/x` on Windows, case-folded comparison
   on Windows only, the identity on POSIX), `files.ts` (temporary file and rename, a bounded retry
-  on Windows), `process.ts` (`PATH`/`PATHEXT`, `.cmd` shims through `cmd.exe` with unsafe
+  on Windows), `process.ts` (a call past its time limit is ended with what it started; `PATH`/`PATHEXT`, `.cmd` shims through `cmd.exe` with unsafe
   arguments refused, extensionless `#!` scripts by their MSYS interpreter as Git Bash runs them), `lines.ts` (CRLF), `sqlite.ts` (the one
   open of a SQLite database, `node:sqlite`, reached only through `core/storage/sqlite.ts`), `terminal.ts` (a line read from the terminal, and a screen of its own on it) and
   `machine.ts` (how busy the machine's cores are) — and nothing else imports `node:path`, `node:fs`,
@@ -99,7 +99,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   and starts at most `gitParallelism()` git processes at once, so that read-only work per task runs side by side through
   `inOrder`, answering in the items' order (the same ADR, amendment of 2026-12-16);
   `src/core/storage/` is the only importer of `core/os/files.ts` and of the YAML parser; `src/schemas` holds the zod schemas whose JSON Schemas are
-  committed under `next/ts/schemas/`. Core never imports cli. `test/architecture.test.ts` enforces
+  committed under `next/ts/schemas/`; `src/core/text.ts` makes other people's text safe to print
+  (`printable`, `oneLine`, `cut`). Core never imports cli. `test/architecture.test.ts` enforces
   these boundaries over the imports, with no exemption: a file not yet moved onto `core/os` could
   only be named in its `WAITING` list with the reason, and the test fails once the file no longer
   needs it; the list is empty since `core/context/ledger.ts` moved (task replay-gaps). Path
@@ -138,7 +139,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 - **The pilot command in TypeScript (`jig context`, task pilot-context-ts).** `src/cli/context.ts`
   parses the five forms; the core is `src/core/context/` (stateless, selectors, required rows and
   cache, resolve, linked documents, ledger, past findings in `findings.ts`, read from the metrics store and `core/metrics/ledger.ts`), with `core/knowledge`, `core/task` (current task by
-  branch, workspace guard), `core/staging` (parked tasks, read from the local forge cache only, which it also writes one line of after a command's own forge action, `forgeCacheNote`; which epic a branch carries or finishes, `epics.ts`, which promotion, ship and landing also have fetch and ask the forge; squashes told by content, `content.ts`; what a promotion's squash brought to the base is asked of the
+  branch, workspace guard), `core/staging` (parked tasks, read from the local forge cache only, which it also writes one line of after a command's own forge action, `forgeCacheNote`; which epic a branch carries or finishes, `epics.ts`, which promotion, ship and landing also have fetch and ask the forge; squashes told by content, `content.ts`; what staging already changed in the files of a call, the `staging:` lines of `resolve`, `files.ts` (adr-20261231-staging-divergence-is-named-in-context); what a promotion's squash brought to the base is asked of the
   forge instead, `core/task/promote-merged.ts`),
   `core/queue`, `core/git` and `core/checkout/record.ts` (the dispatcher prelude every working
   command runs), and `core/metrics/marks.ts`: a resolve with `--task` and `--stage` that entered the stage marks it for the
@@ -254,7 +255,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   `recordWrite`, `recordOver`, `targets`) and the refusal sentences the actions table asks too
   (`msg*`); `lock.ts` the clone's lock and `jig_verify_busy_holder`; `record.ts` the record. What
   leaves the machine is `src/core/forge/`: `net.ts` is `jig_net` (a deadline under the lock, one
-  call capped by `JIG_NET_CALL`, cut off with SIGTERM, stderr before stdout), and `forge.ts` one
+  call capped by `JIG_NET_CALL`, cut off with what it started: SIGTERM, then SIGKILL; stderr before stdout), and `forge.ts` one
   object per command holding the GitHub account it resolved (`jig_gh_resolve`), origin through git
   as that account with no prompt, `jig_forge_kind`, and the ship steps (`require_commits`,
   `account`, `push`, `pr`, `merge` with its CI wait, `pr_state`). A step dies by throwing; the write
