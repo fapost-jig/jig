@@ -57,9 +57,12 @@ request"). They ship through `jig task ship`, never a bare `git commit` and `git
 
 ## 3. Write like the codebase, not like yourself
 
-Match the surrounding style, the naming in `GLOSSARY.md`, and the patterns the
-conventions describe. Prefer the boring solution that fits the existing shape over a
-better one that does not. Where you must introduce a new pattern, say why.
+Follow the project's written rules — accepted ADRs, `ARCHITECTURE.md`, `RULES.md`, the conventions,
+the naming in `GLOSSARY.md` — and, where none of them speaks, the style and patterns of the
+surrounding code. A written rule outranks neighbouring code: neighbouring code that breaks a rule is
+legacy, not a pattern, so do not copy its approach. Within the rules, prefer the boring solution that
+fits the existing shape over a better one that does not. Where you must introduce a pattern that
+neither the rules nor the code have, say why.
 
 Scope discipline: implement the task, not the improvements you notice on the way. A defect found
 on the way — wrong behaviour, not an improvement — is fixed in this task: with a test that fails
@@ -127,6 +130,8 @@ Then, before handing the change to review (T2 and above) or to verify, read your
 axes, Behaviour then Standards, each written rule in turn — and against the *what can
 break* rows beside the acceptance map: each named test exists and goes red without the change
 (`jig task red <id>` lists what Jig saw).
+Check every place where the new code repeated neighbouring code against the written rules: that the
+neighbour does it is no proof that it is allowed.
 Two more checks, questions 2 and 8 of [likely findings](../jig-task/references/likely-findings.md):
 each path a test compares is normalised by the code's own helper, and each test pinning a shape
 the change extends — grep a neighbouring key — is updated in the same change.
