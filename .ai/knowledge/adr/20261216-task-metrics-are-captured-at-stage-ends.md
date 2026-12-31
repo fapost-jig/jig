@@ -13,7 +13,7 @@ paths:
   - next/ts/src/core/housekeeping/ci-runs.ts
   - next/ts/src/core/housekeeping/housekeeping.ts
 summary: Why a task's time and tokens are captured at stage boundaries (an autopilot run's, or the stage marks context resolve writes for a task without one), kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
-reviewed_at: 2026-12-26
+reviewed_at: 2026-12-31
 ---
 # A task's metrics are captured at the end of each stage into a local store (a journal, now the SQLite metrics store)
 
@@ -417,3 +417,9 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   takes with a query of its own on a read-only handle (`core/monitor/route.ts`, `readUsual`), because a screen that only looks may
   not migrate the store or import the journal, as opening it through `store.ts` does. The rule of versions holds there too: a store
   of a newer schema is not read (adr-20261226-jig-monitor-reads-what-runs-now).
+- **Amendment (2026-12-31, task `JIG-3-findings-sweep`): a finding's row is changed after the task is gone.**
+  adr-20261231-housekeeping-files-the-findings-sweep makes the store the only record of whether a purged task's finding
+  was resolved. `jig task finding set` changes `status`, `date`, `reason` and `at` of a `deferred` row in one `UPDATE`
+  (`recordFindingOutcome`), every other field kept; unlike the capture writes of this record it is not best-effort: a
+  write that changes no row fails the command. `jig housekeeping` also reads the `finding` and `task` rows to file the sweep. A later dismissal of a purged task's
+  finding lowers the first-round count of that task.

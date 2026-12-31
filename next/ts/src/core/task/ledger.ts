@@ -8,9 +8,12 @@ import { die } from "../errors.ts";
 import { paths } from "../os/paths.ts";
 import { isReviewStage, lastRun, reviewRounds, stageInProgress } from "../metrics/autopilot-journal.ts";
 import { FINDERS } from "../metrics/ledger.ts";
+import { STORE_REL, readFindingLines, recordFindingOutcome, storeProblem } from "../metrics/store.ts";
+import type { JournalLine } from "../metrics/store.ts";
+import { taskDir, validTaskId } from "../storage/state-read.ts";
 import { marksAfterRun, readMarks } from "../metrics/marks.ts";
 import { cfgList } from "../storage/config.ts";
-import { isFile, readAutopilotJournal, readText, replaceTaskFile } from "../storage/taskfiles.ts";
+import { exists, isFile, isSymlink, readAutopilotJournal, readText, replaceTaskFile } from "../storage/taskfiles.ts";
 import { stateGet, usageError } from "./read.ts";
 import { receiptCurrent, receiptRepinFindings } from "./receipt.ts";
 import { taskUsage } from "./usage.ts";
@@ -147,6 +150,14 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
     hasReason = true;
     i += 2;
   }
+  // A task that left the workspace has its findings in the metrics store alone.
+  if (validTaskId(id) && !exists(taskDir(ctx, id)) && !isSymlink(taskDir(ctx, id))) {
+    const stored = readFindingLines(ctx).filter((l) => l["task"] === id);
+    if (stored.length > 0) return findingSetStored(ctx, stored, { id, fid, status, reason, hasReason }, err);
+    // No row may be a store that gives none: that is what to say, not that the task is unknown.
+    const why = storeProblem(ctx);
+    if (why !== undefined) throw die(`task finding set: cannot read ${STORE_REL}: ${why}`);
+  }
   const dir = await workspaceRoot(ctx, id, "task finding set");
   const file = paths.join(dir, "findings");
   if (!isFile(file)) throw die(`task finding set: no findings recorded for task: ${id}`);
@@ -192,6 +203,32 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
   replaceTaskFile(file, rewritten.join(""));
   recordChanged(ctx, err);
   if (repin) await receiptRepinFindings(ctx, id, err);
+}
+
+/** `finding set` over the stored rows of a purged task: its deferred finding is closed or dismissed, nothing else. */
+function findingSetStored(
+  ctx: JigCtx,
+  stored: readonly JournalLine[],
+  w: { id: string; fid: string; status: string; reason: string; hasReason: boolean },
+  err: (t: string) => void,
+): void {
+  const { id, fid, status, reason, hasReason } = w;
+  if (status !== "closed" && status !== "dismissed") {
+    throw die(`task finding set: ${id} is no longer in the workspace: only closed or dismissed is recorded`);
+  }
+  if (status === "dismissed") {
+    if (!hasReason || reason === "") throw die("task finding set: dismissed requires --reason");
+    if (!validField(reason)) throw die("task finding set: --reason must be a single line with no tab");
+  } else if (hasReason) throw die("task finding set: --reason is only valid with dismissed or deferred");
+  const row = stored.find((l) => l["finding"] === fid);
+  if (row === undefined) throw die(`task finding set: unknown finding: ${fid}`);
+  if (row["status"] !== "deferred") {
+    throw die(`task finding set: ${fid} is ${String(row["status"])}; only a deferred finding of a task no longer in the workspace is recorded`);
+  }
+  if (!recordFindingOutcome(ctx, id, fid, status, today(ctx.clock), status === "dismissed" ? reason : null, err)) {
+    throw die(`task finding set: could not record ${fid} of ${id} in the metrics store`);
+  }
+  recordChanged(ctx, err);
 }
 
 /**

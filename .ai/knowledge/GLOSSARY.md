@@ -581,6 +581,8 @@ for a later sweep instead of being fixed in the task. The author defers one with
 <id> <F-id> deferred`, and `jig task ship` defers every P2 or P3 still `open` and names them in a
 `Deferred findings:` block of the commit and the pull request. It is not resolved: `jig task findings
 --deferred` lists those of every task on this machine (adr-20261217-only-p0-and-p1-block-a-ship).
+Once its task is in the trash, housekeeping may file it into a findings sweep, a task with the line
+`Sweep: deferred findings` (adr-20261231-housekeeping-files-the-findings-sweep).
 A P0 or P1 is never deferred. Informal synonyms: postponed finding, finding for the sweep.
 
 ## Delegation

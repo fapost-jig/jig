@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/state.md
   - templates/task.md
-reviewed_at: 2026-12-27
+reviewed_at: 2026-12-31
 ---
 # Task
 
@@ -67,6 +67,11 @@ ship` names the absorbed tasks' issues in an `Absorbs:` line; Jig never calls th
 
 `jig housekeeping` reads this domain's `state` files and writes them only to archive: it calls
 `archiveTask`, and the writer stays here (adr-20261027-a-task-nobody-finished-is-archived-not-purged).
+It also files the findings sweep, a new task, through `taskNew`, and tells an earlier one by the line
+`Sweep: deferred findings` of its `task.md` and the `abandoned_*`, `archived_at` and `updated_at` keys
+(adr-20261231-housekeeping-files-the-findings-sweep). Every close goes through `closeDone`
+(`core/task/close.ts`): the queue prune, and for a sweep a reminder of the findings still `deferred`. A new
+way to close a task calls it.
 It now also copies `class`, `created_at` and `knowledge_consolidated` onto its purge line,
 so `jig measure` can count a task whose workspace no longer exists (ADR-0027). Renaming a
 field here therefore empties a column in a report two domains away, silently — the
@@ -232,7 +237,9 @@ whose repairs ran out shows where it stopped
 refuse while `blockingFindings` answers — a P0 or P1 in `open` or `fixed` — and `task ship`
 asks the same function again, since a fix after consolidation can add a finding. That function is
 the single definition of "blocking": `jig status` prints its count as `blocking=<n>` by calling it,
-never by reading the file. The ledger records claims (ADR-0020): the script cannot tell a reviewer
+never by reading the file. For a task that has left the workspace, `finding set` records `closed` or `dismissed` over a `deferred`
+row of the metrics store and nothing else (adr-20261231-housekeeping-files-the-findings-sweep).
+The ledger records claims (ADR-0020): the script cannot tell a reviewer
 from the author, so who may close or dismiss a finding is a rule of the skills
 (`skills/jig-review/references/findings.md`), not of this code.
 

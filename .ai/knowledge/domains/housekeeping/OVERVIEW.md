@@ -10,7 +10,7 @@ load: domain
 paths:
   - scripts/jig-session-hook
   - "templates/scheduler/**"
-reviewed_at: 2026-12-23
+reviewed_at: 2026-12-31
 ---
 # Housekeeping
 
@@ -40,6 +40,13 @@ evidence it inferred itself.
   `remote=merged` — through `jig queue`, the queue's only writer
   (adr-20261107-a-finished-task-leaves-the-queue). Its lines are printed when it took anything out;
   a refusal is a warning, never the run's failure.
+- The **findings sweep** (`fileSweep`, `core/housekeeping/sweep.ts`), after the task loop, in the main checkout only:
+  when deferred findings of purged tasks reach the threshold, it files one task through the task domain's `taskNew`,
+  with no class and not in the queue, unless a sweep is live or one was given up lately
+  (adr-20261231-housekeeping-files-the-findings-sweep). The one place housekeeping creates work. It logs
+  `sweep=<id> action=file`, without `task=`; a failure is a warning. A dry run prints `would file` from what an existing
+  metrics store of this schema holds (`peekFindingsAndTasks`, `core/metrics/store.ts`), writing nothing: the other
+  readers of the store migrate it and import the journal on their way.
 - The audit trail: `.ai/runtime/housekeeping.log`, one line per decision including
   `via=` (the deciding tier), and the `.ai/runtime/last-housekeeping` stamp. A **purge**
   line additionally carries the task's own `class=`, `created=` and `consolidated=`
@@ -247,7 +254,8 @@ Outside: idea drafts. Housekeeping walks only `.ai/workspace/tasks/` and never t
 `trash_ttl` like any entry.
 
 Outside: what a `status` value *means* and who may write it — that is the `task` domain
-(ADR-0005, ADR-0012). Housekeeping reads `state` and writes nothing into it, with one exception:
+(ADR-0005, ADR-0012). The sweep is filed by that domain's `taskNew`; housekeeping reads `state` and writes nothing
+into an existing one, with one exception:
 it archives, by calling the task domain's writer (`archiveTask`), which sets `status` and the
 three archive keys (adr-20261027-a-task-nobody-finished-is-archived-not-purged). It never writes
 `state` itself. It writes the queue only through `jig queue prune`, the queue's own command

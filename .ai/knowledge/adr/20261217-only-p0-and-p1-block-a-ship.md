@@ -23,7 +23,7 @@ paths:
   - schemas/state.md
 summary: Why only a P0 or P1 blocks a ship; why a P2 or P3 is recorded, fixed in the same pass only when cheap and otherwise deferred (by the author or by the ship, listed in the pull request); why jig task findings --deferred lists them for one sweep; and the reviewer's cap of 5 and fix-only re-review.
 supersedes: adr-20261207-review-findings-are-decided-in-the-task
-reviewed_at: 2026-12-25
+reviewed_at: 2026-12-31
 ---
 # Only a P0 or P1 blocks a ship: a P2 or P3 is recorded, fixed in the same pass when cheap, otherwise deferred and listed for one sweep
 
@@ -152,3 +152,10 @@ asks for on the pull request goes into the ledger only when it names wrong behav
 made whatever severity it would have had, and signed with `jig task receipt <id> --fixes pull-request --evidence …`; a bigger one asks for a re-review;
 wrong behaviour is recorded as a P0 or P1 with `--found-by pull-request`
 (adr-20261019-a-re-review-reads-what-changed-since-review, amendment of 2026-12-25).
+
+## Amendment (2026-12-31): the sweep is filed by housekeeping, and a purged task's finding can be resolved
+
+The "`findings-sweep` task" the Decision left the periodic sweep to is replaced by
+adr-20261231-housekeeping-files-the-findings-sweep: `jig housekeeping` files the sweep, and `jig task finding set`
+records `closed` or `dismissed` over a `deferred` finding of a task that has left the workspace. Deferred findings of
+tasks still in the workspace are not swept.

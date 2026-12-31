@@ -11,9 +11,11 @@
 import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
+import { collect } from "../context/findings.ts";
 import type { Forge } from "../forge/forge.ts";
 import { baseRef } from "../git/read.ts";
 import { branchInBase } from "../housekeeping/remote.ts";
+import { briefOf, isSweep, listedFindings } from "../housekeeping/sweep.ts";
 import { cfg } from "../storage/config.ts";
 import { cacheEntryUrl, readForgeCache } from "../staging/forgecache.ts";
 import { stagingInUse, stagingStates } from "../staging/parked.ts";
@@ -22,7 +24,8 @@ import { stateGet } from "./read.ts";
 import { readTabFields } from "./show.ts";
 import type { Listing } from "./listing.ts";
 import { isBareTriage } from "./signoff.ts";
-import { stateSet, stateText, stateWithout } from "./write.ts";
+import { queuePruneAfter, stateSet, stateText, stateWithout } from "./write.ts";
+import type { Say } from "./write.ts";
 
 /** The pull request a close records in place of the closed one it found recorded. */
 export interface Adoption {
@@ -233,4 +236,28 @@ export function closeBuild(ctx: JigCtx, id: string, adopt: Adoption | undefined)
   s = stateSet(s, "status", "consolidated", day);
   if (wasAbandoned) s = stateWithout(s, ["abandoned_at", "abandoned_reason", "moved_to"], day);
   return s;
+}
+
+/** What every close does once its state is written: the task leaves the queue, and a sweep names what was not recorded. */
+export async function closeDone(ctx: JigCtx, id: string, verb: string, err: Say): Promise<void> {
+  await queuePruneAfter(ctx, id, verb, err);
+  sweepReminder(ctx, id, err);
+}
+
+/** The findings a closed sweep lists that are still `deferred`, with the commands that record them. Only says. */
+function sweepReminder(ctx: JigCtx, id: string, err: Say): void {
+  try {
+    const brief = briefOf(ctx, id);
+    if (!isSweep(brief)) return;
+    const status = new Map(collect(ctx).map((f) => [`${f.task} ${f.id}`, f.status]));
+    const left = listedFindings(brief).filter((f) => status.get(`${f.task} ${f.finding}`) === "deferred");
+    if (left.length === 0) return;
+    const lines = left.map((f) => {
+      const set = `jig task finding set ${f.task} ${f.finding}`;
+      return `  ${set} closed    or: ${set} dismissed --reason "<why>"\n`;
+    });
+    err(`findings of this sweep still deferred: ${left.length}\n${lines.join("")}`);
+  } catch {
+    // A reminder: the close stands without it.
+  }
 }

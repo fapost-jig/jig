@@ -61,6 +61,7 @@ import { printReport } from "./report.ts";
 import type { ReportRow } from "./report.ts";
 import { neverStarted } from "./started.ts";
 import type { StartedWorld } from "./started.ts";
+import { fileSweep } from "./sweep.ts";
 import { checkoutKeep, taskWorktrees, worktreeFor, worktreeRetire } from "./worktree.ts";
 import type { WorktreeSay } from "./worktree.ts";
 
@@ -589,6 +590,8 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
     o.err("jig: warning: housekeeping: could not print the report; the decisions are in .ai/runtime/housekeeping.log\n");
   }
   if (!found) o.out("no task workspaces\n");
+  // After the tasks are judged, so that the findings of those purged just now count.
+  await fileSweep(ctx, dry, o);
   // The staging drift report is a fact for the person, like the report: a failure to work it out stops nothing else.
   try {
     await stagingDriftReport(ctx, staging, o);

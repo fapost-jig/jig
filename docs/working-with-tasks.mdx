@@ -201,7 +201,7 @@ cheap — a few lines in a file the change already touches, adding no behaviour 
 its own — and in the same pass as the rest: it runs the task's tests on the change and closes the finding
 with `jig task receipt <task-id> --fixes <finding> --evidence "<what ran green>"`, without another
 review round. Any other P2, and every P3, is **deferred** — left for later, when one task fixes the deferred findings of
-many tasks at once. The agent defers one with `jig task finding set <task-id> <finding> deferred`, and
+many tasks at once ([the findings sweep](#the-findings-sweep)). The agent defers one with `jig task finding set <task-id> <finding> deferred`, and
 `jig task ship` defers every P2 or P3 still open itself and lists them under `Deferred findings:` in the
 commit and the pull request. No `<task-id>-findings` task is filed. Something the project's knowledge
 should now say is not a finding: the agent writes it down before the commit.
@@ -220,6 +220,36 @@ answer down with it. A P2 or P3 the agent dismisses on its own only when it is w
 task's scope, and it writes the reason down; the pull request lists every finding dismissed, with its
 reason. A triage task an older Jig filed stays an ordinary task: close it with
 `jig task set <task-id>-findings status consolidated`.
+
+### The findings sweep
+
+Jig files that one task itself. When [housekeeping](/configuration#when-housekeeping-runs) finds ten deferred findings of finished tasks,
+or one that has waited 30 days, it files `findings-sweep-<date>` with up to 15 of the oldest listed in its `task.md`.
+Only tasks already moved to the trash count, so nothing whose code has not landed is taken. `jig housekeeping --dry-run`
+writes nothing and reads only what the metrics store already holds: a real run also counts the tasks it moves to the
+trash itself, so it may file a sweep the dry run did not announce with `would file`. With no metrics store yet, or one
+an older Jig wrote, the dry run says nothing of a sweep.
+
+The task is in no queue and has no class, so nothing picks it up on its own. Ask your agent to take it, or give it a
+place with `jig queue set`. It works like any task, at T2 or above: each finding is fixed or dismissed with a reason,
+and the pull request lists the dismissals.
+
+While a sweep is open, paused or not, no other is filed. If you abandon or archive one, none is filed for 30 days.
+To file it again under another id, name the new sweep in the reason you abandon the old one with; naming any other task
+there changes nothing.
+
+Record the outcome after the pull request is merged, because a closed or dismissed finding is never reopened:
+
+```bash
+jig task finding set <task-id> <finding> closed
+jig task finding set <task-id> <finding> dismissed --reason "<why>"
+```
+
+Closing the sweep prints these commands for every finding still deferred. They work for a task that is already in
+the trash; `closed` and `dismissed` are the only statuses such a finding takes.
+
+A project where Jig cannot see that a branch was merged keeps its finished tasks and gets no sweep;
+`jig task findings --deferred` still lists their findings.
 
 ### When a colleague asks for changes on the pull request
 
