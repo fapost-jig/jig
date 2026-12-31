@@ -18,6 +18,7 @@ paths:
   - docs/configuration.mdx
   - schemas/config.md
 summary: Why a T2 plan at full depth, and a T3/T4 design before its gate, is read once by a fresh jig-reviewer (the plan on the delegate-implement model, the design on delegate-review) with no stage, stop, repair or checked record; why its findings stay out of the ledger; why not the T2 plan at lean or T0/T1; and the hypothesis the T2 check is judged by.
+reviewed_at: 2026-12-31
 ---
 # ADR: A T2 plan is read in a fresh context before code is written
 
@@ -137,3 +138,11 @@ This supersedes the "not T3/T4" part of the "Not at `lean`" bullet and the defer
   not mixed with this one. Who approves the gate is unchanged: a fresh reader approving a design is
   still the task `gate-read-by-a-fresh-agent`.
 - **Undoing it:** remove the design parts from `plan-check.md` and its pointers.
+
+## Amendment (2026-12-31): the approach question asks about size
+
+Question 1 also asks whether the plan or design splits a change that is large for the project, or says why not; there are
+still four questions, and no line count. Plans read from this day on are read with it, so whoever judges the hypothesis
+above counts them apart or says so. Measured on 60 reviewed tasks of this repository: a P0 or P1 is likelier in a bigger
+change well before 1000 lines (4 of 16 tasks under 100 lines, 16 of 24 from 300 to 1000), with no step at any number. That
+splitting lowers the count is not shown.

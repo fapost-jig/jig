@@ -60,6 +60,9 @@ higher class in `jig-task/references/classification.md`, say so and re-classify:
 .ai/scripts/jig task set <id> class T3
 ```
 
+Size does not change the class; from T2 up the plan or design names it
+([requirements guidance](../jig-task/references/requirements-and-planning.md)).
+
 ## 4. Report
 
 For T2 and above, write the analysis in `task.md` under Notes (append it through jig) so the next
