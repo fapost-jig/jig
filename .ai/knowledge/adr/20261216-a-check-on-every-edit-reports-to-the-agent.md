@@ -133,3 +133,8 @@ this decision builds no machinery for the verdict.
 > connect this hook themselves, as one new group in the runtime's own `.claude/settings.json` / `.codex/hooks.json`, remember a
 > removal, and print the lines only where the file cannot be edited
 > (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). The session hooks stay behind `jig init --session-hook`.
+
+> **Amendment (2026-12-31, task check-on-edit-environments).** "Run behind the environment's prefix" is no longer deferred.
+> The hook runs its checks there when the prefix is `docker exec`, `docker container exec` or `docker compose … exec` and
+> the container answers and sees the checkout, and its placement starts such a prefix for verify's probe; any other prefix
+> stays silent and is never started (adr-20261231-the-edit-hook-checks-in-a-running-container).

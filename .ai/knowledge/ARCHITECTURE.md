@@ -41,7 +41,7 @@ The runtime hooks (`scripts/jig-session-hook`, `jig-session-end-hook`, `jig-noti
 the launcher beside them with a hidden word; where it cannot start, they do nothing and exit 0 (adr-20261221-jig-connects-its-hooks-into-the-runtime-config keeps their
 names and their call through `bash`; adr-20261221-jig-connects-its-hooks-into-the-runtime-config: `jig init` and `jig upgrade` connect check-on-edit, `init --session-hook` the two session hooks, and the notify hook never, it stays in `settings.local.json` through `jig-setup`). A fourth, `scripts/jig-check-hook`, is the one hook that answers: it waits for the
 port (hidden word `__check-hook`, `next/ts/src/core/editcheck/`), runs the project's own fast checks of the edited
-file and passes status 2 and the findings on stderr to the runtime, and, at the first edit of a file in a session, hands
+file, on this machine or in a running container (adr-20261231-the-edit-hook-checks-in-a-running-container), and passes status 2 and the findings on stderr to the runtime, and, at the first edit of a file in a session, hands
 the agent the rows `jig context --no-task --files` gives for it, once per document per session: as the runtime's
 `additionalContext` JSON on stdout at status 0, or after the findings on stderr at status 2, independently of where the checks
 run (`editcheck/context.ts`, its memory `.ai/runtime/context-on-edit`; the wrapper keeps the port's streams apart and passes
@@ -239,7 +239,8 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   the live output of a narrowed run (`onOutput`, read from the one file both streams go to). The
   programs this needs are named on `core/exec.ts`'s allow-list (`docker`, `devcontainer`, and
   `php`/`node`/`python3`/`python` asked their version); the environment's own prefix is started
-  only by `runInEnvironment`. The staleness gate reads `upgradePending` (`core/install/upgrade.ts`,
+  by `runInEnvironment`, and by `runBoundedTool` for the edit hook's checks behind a `docker … exec`
+  (`core/editcheck/container.ts`). The staleness gate reads `upgradePending` (`core/install/upgrade.ts`,
   the dry run of `jig upgrade`) before any profile starts. tests/verify.t.sh is gone; the port's own
   tests are next/ts/test/verify-*.test.ts (verify-installed, verify-processes and verify-cli among them, for
   a PATH with no toolchain, the upgrade gate, a live holder of a run record, a TERM, a reader of the live output),

@@ -206,7 +206,10 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   path or a shell function would escape the prefix
   (adr-20261001-checks-run-where-the-project-runs). Git is the exception, the other way: a
   question about the checkout goes through `ProfileRun.git()` and is answered on the host, never
-  behind the prefix — a task worktree's `.git` names a host path the container does not have.
+  behind the prefix — a task worktree's `.git` names a host path the container does not have. The edit hook is the
+  second path that runs a tool behind a prefix (`runBoundedTool`, `core/editcheck`): only a prefix that can start
+  nothing, with the tool taken from the project's files or the container's `PATH`, never this machine's
+  (adr-20261231-the-edit-hook-checks-in-a-running-container).
 - **A script with no test of its own narrows by the functions the diff edited.** The shell
   profile reads `git diff` against `JIG_VERIFY_BASE`, names the functions that changed, looks
   them up by word in the other scripts, follows the functions that mention them to a fixpoint

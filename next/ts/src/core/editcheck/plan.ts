@@ -8,6 +8,10 @@
 // arguments are the narrowed ones of the profile's check table with the project's layers over it (core/verify/profiles.ts).
 // A project that does not have the profile installed gets the stock arguments, which are the ones the profiles ship.
 //
+// Where the checks run in an environment (core/editcheck/container.ts), a check is named for it: the tool from the check's own
+// folder, by the one name a POSIX environment runs (no `.cmd` or `.exe`), `tsconfig.json` by that name, nothing of this
+// machine's `$VIRTUAL_ENV` or PATH. That the project has the tool and its configuration is still asked of the files here.
+//
 // Only checks that take one file, and tsc and mypy, which take the project and whose output is cut down to the file
 // (core/editcheck/filter.ts). Never a test, never a check that rewrites the file.
 
@@ -29,6 +33,8 @@ export interface Check {
   readonly dir: string;
   /** What is started: the path of the project's tool, or a name on PATH. */
   readonly exe: string;
+  /** In an environment, where more than `exe` may be the tool: the candidates in order, the first that runs there. */
+  readonly candidates?: readonly string[];
   readonly args: readonly string[];
   /** The command line as the message shows it: the tool relative to the project root. */
   readonly shown: string;
@@ -109,16 +115,20 @@ function narrowedArgs(ctx: JigCtx, profile: string, role: string, selection: str
     .map((w) => (w === "{selection}" ? selection : w));
 }
 
-/** `<dir>/<sub>/<name>` with `.cmd`, `.bat` and `.exe` probed by what exists; undefined when the tool is not there. */
-function binIn(dir: string, sub: string, name: string): string | undefined {
-  for (const s of ["", ".cmd", ".bat", ".exe"]) if (vfs.isFile(`${dir}/${sub}/${name}${s}`)) return `${dir}/${sub}/${name}${s}`;
+/** The names a tool may have: on this machine, probed by what exists; in an environment, the plain one alone. */
+const HOST_SUFFIXES = ["", ".cmd", ".bat", ".exe"];
+const ENVIRONMENT_SUFFIXES = [""];
+
+/** `<dir>/<sub>/<name>` with one of `suffixes`; undefined when the tool is not there. */
+function binIn(dir: string, sub: string, name: string, suffixes: readonly string[]): string | undefined {
+  for (const s of suffixes) if (vfs.isFile(`${dir}/${sub}/${name}${s}`)) return `${dir}/${sub}/${name}${s}`;
   return undefined;
 }
 
 /** A node tool of the package: `node_modules/.bin/<name>` of the package's directory or of one above it up to the root (hoisting). */
-function nodeBin(pkgDir: string, root: string, name: string, rules: PathRules): string | undefined {
+function nodeBin(pkgDir: string, root: string, name: string, rules: PathRules, suffixes: readonly string[]): string | undefined {
   for (const dir of ascend(pkgDir, root, rules)) {
-    const found = binIn(dir, "node_modules/.bin", name);
+    const found = binIn(dir, "node_modules/.bin", name, suffixes);
     if (found !== undefined) return found;
   }
   return undefined;
@@ -153,65 +163,79 @@ function shownLine(root: string, exe: string, args: readonly string[], rules: Pa
   return [rel === undefined || rel === "" ? exe : rel, ...args].join(" ");
 }
 
+/** A check of `tools`, the files of the tool on this machine or names on the environment's PATH; `args` as given to it. */
+function check(ctx: JigCtx, rules: PathRules, inEnvironment: boolean, c: Omit<Check, "exe" | "shown" | "candidates">, tools: readonly string[], shownArgs: readonly string[] = c.args): Check {
+  const first = tools[0] as string;
+  const shown = shownLine(ctx.root, first, shownArgs, rules);
+  if (!inEnvironment) return { ...c, exe: first, shown };
+  const named = tools.map((t) => (rules.isAbsolute(t) ? rules.relative(c.dir, t) : t));
+  return { ...c, exe: named[0] as string, ...(named.length > 1 ? { candidates: named } : {}), shown };
+}
+
 /** Exit status 1 only: what eslint, prettier, phpstan, pint, ruff and mypy answer for findings; 2 and above is the tool's own trouble. */
 const ONE = (code: number): boolean => code === 1;
 
 /** The checks of a TypeScript or JavaScript file: eslint, prettier, tsc. */
-function nodeChecks(ctx: JigCtx, file: string, pkgDir: string, rules: PathRules): Check[] {
+function nodeChecks(ctx: JigCtx, file: string, pkgDir: string, rules: PathRules, inEnvironment: boolean): Check[] {
   const root = ctx.root;
   const rel = fileArg(rules.relTo(pkgDir, file) ?? file);
+  const suffixes = inEnvironment ? ENVIRONMENT_SUFFIXES : HOST_SUFFIXES;
   const out: Check[] = [];
-  const eslint = nodeBin(pkgDir, root, "eslint", rules);
+  const eslint = nodeBin(pkgDir, root, "eslint", rules, suffixes);
   if (eslint !== undefined && hasConfig(pkgDir, root, ESLINT_CONFIGS, "eslintConfig", rules)) {
     const args = narrowedArgs(ctx, "node", "lint", rel);
-    if (args !== undefined) out.push({ id: "eslint", dir: pkgDir, exe: eslint, args, shown: shownLine(root, eslint, args, rules), fails: ONE });
+    if (args !== undefined) out.push(check(ctx, rules, inEnvironment, { id: "eslint", dir: pkgDir, args, fails: ONE }, [eslint]));
   }
-  const prettier = nodeBin(pkgDir, root, "prettier", rules);
+  const prettier = nodeBin(pkgDir, root, "prettier", rules, suffixes);
   if (prettier !== undefined && hasConfig(pkgDir, root, PRETTIER_CONFIGS, "prettier", rules)) {
-    const args = ["--check", rel];
-    out.push({ id: "prettier", dir: pkgDir, exe: prettier, args, shown: shownLine(root, prettier, args, rules), fails: ONE });
+    out.push(check(ctx, rules, inEnvironment, { id: "prettier", dir: pkgDir, args: ["--check", rel], fails: ONE }, [prettier]));
   }
   if (TS_EXTS.includes(extOf(file))) {
     const tsDir = nearest(file, root, ["tsconfig.json"], rules);
-    const tsc = tsDir === undefined ? undefined : nodeBin(tsDir, root, "tsc", rules);
+    const tsc = tsDir === undefined ? undefined : nodeBin(tsDir, root, "tsc", rules, suffixes);
     if (tsDir !== undefined && tsc !== undefined) {
-      const args = ["--noEmit", "-p", `${tsDir}/tsconfig.json`, "--pretty", "false"];
-      out.push({ id: "tsc", dir: tsDir, exe: tsc, args, shown: shownLine(root, tsc, ["--noEmit", "-p", "tsconfig.json"], rules), fails: (c) => c !== 0, filter: "tsc" });
+      const args = ["--noEmit", "-p", inEnvironment ? "tsconfig.json" : `${tsDir}/tsconfig.json`, "--pretty", "false"];
+      out.push(check(ctx, rules, inEnvironment, { id: "tsc", dir: tsDir, args, fails: (c) => c !== 0, filter: "tsc" }, [tsc], ["--noEmit", "-p", "tsconfig.json"]));
     }
   }
   return out;
 }
 
 /** The checks of a PHP file: phpstan when the project has its configuration, pint. */
-function phpChecks(ctx: JigCtx, file: string, dir: string, rules: PathRules): Check[] {
-  const root = ctx.root;
+function phpChecks(ctx: JigCtx, file: string, dir: string, rules: PathRules, inEnvironment: boolean): Check[] {
   const rel = fileArg(rules.relTo(dir, file) ?? file);
+  const suffixes = inEnvironment ? ENVIRONMENT_SUFFIXES : HOST_SUFFIXES;
   const out: Check[] = [];
-  const phpstan = binIn(dir, "vendor/bin", "phpstan");
+  const phpstan = binIn(dir, "vendor/bin", "phpstan", suffixes);
   if (phpstan !== undefined && (vfs.isFile(`${dir}/phpstan.neon`) || vfs.isFile(`${dir}/phpstan.neon.dist`))) {
     const args = narrowedArgs(ctx, "php", "static", rel);
-    if (args !== undefined) out.push({ id: "phpstan", dir, exe: phpstan, args, shown: shownLine(root, phpstan, args, rules), fails: ONE });
+    if (args !== undefined) out.push(check(ctx, rules, inEnvironment, { id: "phpstan", dir, args, fails: ONE }, [phpstan]));
   }
-  const pint = binIn(dir, "vendor/bin", "pint");
+  const pint = binIn(dir, "vendor/bin", "pint", suffixes);
   if (pint !== undefined) {
     const args = narrowedArgs(ctx, "php", "style", rel);
-    if (args !== undefined) out.push({ id: "pint", dir, exe: pint, args, shown: shownLine(root, pint, args, rules), fails: ONE });
+    if (args !== undefined) out.push(check(ctx, rules, inEnvironment, { id: "pint", dir, args, fails: ONE }, [pint]));
   }
   return out;
 }
 
-/** A tool of the project's Python environment: `$VIRTUAL_ENV`, then `.venv/` and `venv/`, `bin/` and `Scripts/` both probed. */
-function pythonTool(ctx: JigCtx, dir: string, name: string, rules: PathRules): string | undefined {
+/**
+ * The candidates for a tool of the project's Python environment, the first that may be it first. On this machine:
+ * `$VIRTUAL_ENV`, then `.venv/` and `venv/`, `bin/` and `Scripts/` both probed. In an environment, as `jig verify` picks it
+ * (core/verify/profiles/python.ts): `.venv/bin` and `venv/bin` of the project's, then the name on the environment's PATH.
+ */
+function pythonTool(ctx: JigCtx, dir: string, name: string, rules: PathRules, inEnvironment: boolean): string[] {
+  if (inEnvironment) return [...[".venv", "venv"].map((env) => `${dir}/${env}/bin/${name}`).filter((f) => vfs.isFile(f)), name];
   const virtualEnv = ctx.env["VIRTUAL_ENV"] ?? "";
   const envs = [virtualEnv === "" ? "" : rules.isAbsolute(rules.fromOs(virtualEnv)) ? rules.fromOs(virtualEnv) : `${dir}/${virtualEnv}`, `${dir}/.venv`, `${dir}/venv`];
   for (const env of envs) {
     if (env === "") continue;
     for (const b of ["bin", "Scripts"]) {
-      const found = binIn(env, b, name);
-      if (found !== undefined) return found;
+      const found = binIn(env, b, name, HOST_SUFFIXES);
+      if (found !== undefined) return [found];
     }
   }
-  return undefined;
+  return [];
 }
 
 /** Whether the project configures mypy: `[tool.mypy]` in pyproject.toml, `[mypy]` in setup.cfg, or a mypy.ini. */
@@ -224,21 +248,19 @@ function hasMypyConfig(dir: string): boolean {
 }
 
 /** The checks of a Python file: ruff (lint, and the format check, which never rewrites), mypy when the project configures it. */
-function pythonChecks(ctx: JigCtx, file: string, dir: string, rules: PathRules): Check[] {
-  const root = ctx.root;
+function pythonChecks(ctx: JigCtx, file: string, dir: string, rules: PathRules, inEnvironment: boolean): Check[] {
   const rel = fileArg(rules.relTo(dir, file) ?? file);
   const out: Check[] = [];
-  const ruff = pythonTool(ctx, dir, "ruff", rules);
-  if (ruff !== undefined) {
+  const ruff = pythonTool(ctx, dir, "ruff", rules, inEnvironment);
+  if (ruff.length > 0) {
     const args = narrowedArgs(ctx, "python", "lint", rel);
-    if (args !== undefined) out.push({ id: "ruff", dir, exe: ruff, args, shown: shownLine(root, ruff, args, rules), fails: ONE });
-    const format = ["format", "--check", rel];
-    out.push({ id: "ruff format", dir, exe: ruff, args: format, shown: shownLine(root, ruff, format, rules), fails: ONE });
+    if (args !== undefined) out.push(check(ctx, rules, inEnvironment, { id: "ruff", dir, args, fails: ONE }, ruff));
+    out.push(check(ctx, rules, inEnvironment, { id: "ruff format", dir, args: ["format", "--check", rel], fails: ONE }, ruff));
   }
-  const mypy = pythonTool(ctx, dir, "mypy", rules);
-  if (mypy !== undefined && hasMypyConfig(dir)) {
+  const mypy = pythonTool(ctx, dir, "mypy", rules, inEnvironment);
+  if (mypy.length > 0 && hasMypyConfig(dir)) {
     const args = narrowedArgs(ctx, "python", "typecheck", rel);
-    if (args !== undefined) out.push({ id: "mypy", dir, exe: mypy, args, shown: shownLine(root, mypy, args, rules), fails: ONE, filter: "mypy" });
+    if (args !== undefined) out.push(check(ctx, rules, inEnvironment, { id: "mypy", dir, args, fails: ONE, filter: "mypy" }, mypy));
   }
   return out;
 }
@@ -252,10 +274,10 @@ function isShell(file: string): boolean {
   return /^#!\s*\S*\/(env\s+(-\S+\s+)*)?(ba)?sh(\s|$)/.test(head);
 }
 
-/** The shellcheck of a shell script, from PATH as the shell profile asks it. */
-function shellChecks(ctx: JigCtx, file: string, rules: PathRules): Check[] {
+/** The shellcheck of a shell script, from PATH as the shell profile asks it: this machine's, or the environment's own. */
+function shellChecks(ctx: JigCtx, file: string, rules: PathRules, inEnvironment: boolean): Check[] {
   const root = ctx.root;
-  if (!toolOnPath("shellcheck", ctx.env)) return [];
+  if (!inEnvironment && !toolOnPath("shellcheck", ctx.env)) return [];
   const args = narrowedArgs(ctx, "shell", "lint", fileArg(rules.relTo(root, file) ?? file));
   if (args === undefined) return [];
   return [{ id: "shellcheck", dir: root, exe: "shellcheck", args, shown: ["shellcheck", ...args].join(" "), fails: ONE }];
@@ -265,21 +287,21 @@ function shellChecks(ctx: JigCtx, file: string, rules: PathRules): Check[] {
  * The checks the file gets: by its extension and the nearest manifest, each from the project's own tools. Nothing for a stack
  * the hook does not know, a file with no manifest above it, and a check the project has no tool or no configuration for.
  */
-export function planChecks(ctx: JigCtx, file: string, rules: PathRules = paths): Check[] {
+export function planChecks(ctx: JigCtx, file: string, rules: PathRules = paths, inEnvironment = false): Check[] {
   const root = ctx.root;
   const ext = extOf(file);
   if (JS_EXTS.includes(ext)) {
     const pkgDir = nearest(file, root, ["package.json"], rules);
-    return pkgDir === undefined ? [] : nodeChecks(ctx, file, pkgDir, rules);
+    return pkgDir === undefined ? [] : nodeChecks(ctx, file, pkgDir, rules, inEnvironment);
   }
   if (ext === "php") {
     const dir = nearest(file, root, ["composer.json"], rules);
-    return dir === undefined ? [] : phpChecks(ctx, file, dir, rules);
+    return dir === undefined ? [] : phpChecks(ctx, file, dir, rules, inEnvironment);
   }
   if (ext === "py") {
     const dir = nearest(file, root, ["pyproject.toml", "setup.cfg", "setup.py", "requirements.txt"], rules);
-    return dir === undefined ? [] : pythonChecks(ctx, file, dir, rules);
+    return dir === undefined ? [] : pythonChecks(ctx, file, dir, rules, inEnvironment);
   }
-  if (isShell(file)) return shellChecks(ctx, file, rules);
+  if (isShell(file)) return shellChecks(ctx, file, rules, inEnvironment);
   return [];
 }

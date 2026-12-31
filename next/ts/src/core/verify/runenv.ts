@@ -6,7 +6,7 @@
 // a run leaves in the environment are found and ended by the run token (adr-20261125-verify-ends-the-processes-it-started).
 
 import type { JigCtx } from "../context.ts";
-import { programOnPath, runInEnvironment, text } from "../exec.ts";
+import { hostName, programOnPath, runInEnvironment, text } from "../exec.ts";
 import type { EnvironmentFn, ExecResult } from "../exec.ts";
 import { paths } from "../os/paths.ts";
 import { cloneRoot } from "../storage/revision.ts";
@@ -543,6 +543,19 @@ export function sharedKey(exec: string): string {
 }
 
 // --- processes a run leaves in the environment -------------------------------------------------
+
+/** `_verify_run_host_v`: this machine's name for a run token, letters, digits and dots; `JIG_VERIFY_RUN_HOST` is a test seam. */
+export function runHost(ctx: JigCtx): string {
+  let h = ctx.env["JIG_VERIFY_RUN_HOST"] ?? "";
+  if (h === "") h = hostName();
+  h = h.replace(/[^A-Za-z0-9.]/g, "");
+  return h === "" ? "host" : h;
+}
+
+/** A new run's token, `<host>-<pid>-<digits>`: what the sweep looks for, and what a later run judges the leftovers by. */
+export function runToken(ctx: JigCtx, pid: number): string {
+  return `${runHost(ctx)}-${pid}-${Math.floor(Math.random() * 32768)}${Math.floor(Math.random() * 32768)}`;
+}
 
 /**
  * `_runenv_sweep_script`: the POSIX sh program the helpers run in the environment. `end` mode asks with TERM, waits out the

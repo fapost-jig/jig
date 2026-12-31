@@ -231,7 +231,7 @@ read as ready or the other way round, or a merge may refuse where it should go o
 you post, the first reviewer you ask and the first merge Jig makes, keep `glab` up to date, and
 finish by hand what a command says it could not. Report what differs.
 
-{/* Closed by task check-on-edit-field-check: removed once the hook has run in a live Codex session and on Windows, the knowledge it hands at the first edit has been seen to reach the agent in a live Claude Code and Codex session, and what differs is fixed. */}
+{/* Closed by task check-on-edit-field-check: removed once the hook has run in a live Codex session and on Windows, the knowledge it hands at the first edit has been seen to reach the agent in a live Claude Code and Codex session, and what differs is fixed, and the checks in a container have run on a live project whose container holds its tools. */}
 ### The check after each edit has not been tried in a live Codex session or on Windows
 
 **What you see.** Nothing different, as far as is known. The [check-on-edit hook](/configuration#a-check-after-each-edit)
@@ -242,7 +242,8 @@ Codex's documentation) and not in a live session on Windows (`bash .ai/scripts/j
 `.exe`). Codex's `commandWindows` (`bash .ai/scripts/jig-check-hook`) also assumes the session's working directory is
 the project root. The knowledge the hook hands at the first edit of a file
 ([rules handed at the first edit](/configuration#rules-handed-at-the-first-edit)) has not been seen in a live session of either runtime, Claude Code included: that the agent sees it as context rests on the runtimes' documentation. Codex's documentation says that a subagent's hook gets its parent's session id, so a Codex
-subagent would not be handed what its parent already was.
+subagent would not be handed what its parent already was. The checks [in a container](/configuration#where-the-checks-run)
+have not been tried on a live project whose container holds its tools.
 
 **What it costs.** If a runtime sends something else, or a tool starts differently, the hook stays silent and the
 agent gets no findings and no rules after its edits; it never blocks an edit.
@@ -302,14 +303,15 @@ Jig also cannot ask whether a command an agent left behind still runs, and says 
 **What to do instead.** Use the keys if the buttons do not answer, and `jig status` if the screen does not fit.
 Report what differs.
 
-{/* Closed by task check-on-edit-environments: removed once the hook runs the project's checks behind its environment's prefix. */}
+{/* No task closes this yet (found by JIG-37-check-on-edit-environments); whoever files one names it here. Removed once the hook shows what an edit breaks in other files and checks in every environment `jig verify` does. */}
 ### The check after each edit leaves some errors to `jig verify`
 
 **What you see.** The hook shows the type errors of the file the agent just edited, never those the edit caused in
 other files (the code that calls it): `tsc` looks at the whole project and `mypy` at the edited file and what it imports, and only the edited file's
-diagnostics are kept, so errors that were already there are not repeated on every edit. Wherever `jig verify` would
-run the checks in an environment (`run.exec`, Sail, a compose service that mounts the project, a devcontainer, DDEV,
-Lando) or would refuse to run them, the checks are silent (the knowledge of a first edit is still handed); the answer is reused for up to 10 minutes.
+diagnostics are kept, so errors that were already there are not repeated on every edit. In an environment the hook
+checks only through `docker exec` and `docker compose … exec` in a running container that sees your files: with DDEV,
+the devcontainer CLI or a wrapper script, and in a worktree the container does not mount, the checks are silent
+([Where the checks run](/configuration#where-the-checks-run); the knowledge of a first edit is still handed).
 
 **What it costs.** A change that breaks a caller is found by `jig verify` or at review, not in the turn that made it.
 A check that takes more than 15 seconds is skipped for a day.

@@ -68,3 +68,8 @@ the container and `kill` them one by one, never by pattern, which would hit the 
 - The tests that read `/proc` run on Linux only (macOS and Git Bash skip them); each gives itself a
   host id of its own (`JIG_VERIFY_RUN_HOST`, a test seam), so a parallel test's sweep never ends
   another's processes.
+
+> **Amendment (2026-12-31).** The edit hook marks what it starts in a container with a token of the same form and ends its
+> own with the same sweep, after a check stopped at its limit or when it is told to stop, and no other token; a leftover of
+> a hook that died is a dead run's to the next `jig verify`
+> (adr-20261231-the-edit-hook-checks-in-a-running-container).
