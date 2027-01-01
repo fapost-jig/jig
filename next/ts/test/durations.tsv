@@ -4,12 +4,7 @@
 91.2	test/spec-ship-merge.test.ts
 89.0	test/task-staging-level.test.ts
 86.3	test/task-prdo.test.ts
-85.8	test/writes-merged-pr.test.ts
 84.7	test/jig-launcher.test.ts
-81.5	test/task-signoff.test.ts
-78.2	test/upgrade-unit.test.ts
-77.4	test/writes-branch.test.ts
-76.9	test/hk-branch-upgrade.test.ts
 76.9	test/task-gate.test.ts
 73.8	test/task-ship-autopilot-git.test.ts
 73.6	test/task-ship-merge.test.ts

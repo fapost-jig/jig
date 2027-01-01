@@ -408,6 +408,58 @@ async function closePullRequest(s: Sweep, b: string, url: string, comment: strin
   return false;
 }
 
+function sayOrPrint(s: Sweep, b: string, line: string): void {
+  if (s.dry) s.out(`${line}\n`);
+  else branchSay(s, b, line);
+}
+
+/**
+ * What the forge leaves of origin's copy of a superseded upgrade branch at the checked commit `rsha`: its open pull request is
+ * closed first where the run may. True when the sweep's push may delete the branch; false when it stays, and always in a dry run.
+ */
+export async function forgeLetsGo(s: Sweep, b: string, rsha: string, have: string, prRights: boolean): Promise<boolean> {
+  const base = s.defaultBase;
+  const rows = await openPrsOf(s, b, "head");
+  const stacked = rows === undefined ? undefined : await openPrsOf(s, b, "base");
+  if (rows === undefined || stacked === undefined) {
+    sayOrPrint(s, b, `housekeeping: kept branch ${b} on origin: the forge did not say whether a pull request is open on it`);
+    return false;
+  }
+  if (stacked.length > 0) {
+    sayOrPrint(s, b, `housekeeping: kept branch ${b} on origin: a pull request is stacked on it`);
+    return false;
+  }
+  if (rows.length > 0) {
+    const first = rows[0]?.[1] ?? "";
+    if (!prRights) {
+      sayOrPrint(s, b, `housekeeping: kept branch ${b} on origin: its pull request ${first} is open; closing it needs agent.git pr or above`);
+      return false;
+    }
+    if (rows.some(([psha]) => psha !== rsha)) {
+      sayOrPrint(s, b, `housekeeping: kept branch ${b} on origin: its pull request ${first} is not at the checked commit`);
+      return false;
+    }
+    if (s.dry) {
+      for (const [, url] of rows) if (url !== "") s.out(`would close pull request ${url}\n`);
+    } else {
+      const textBody = `Superseded: ${base} already carries Jig ${have}, newer than this upgrade (${branchVersion(b)}). Closed by Jig housekeeping, which also deletes the branch; restore it from this pull request if anything on it is still needed.`;
+      for (const [, url] of rows) {
+        if (!(await closePullRequest(s, b, url, textBody))) {
+          branchSay(s, b, `housekeeping: kept branch ${b} on origin: its pull request ${url} could not be closed`);
+          return false;
+        }
+        s.out(`housekeeping: closed pull request ${url}: superseded by Jig ${have}\n`);
+        hkLogAt(s.ctx, `branch=${b} where=origin action=close-pr`);
+      }
+    }
+  }
+  if (s.dry) {
+    s.out(`would delete superseded branch ${b} on origin, if it is still at the checked commit\n`);
+    return false;
+  }
+  return true;
+}
+
 /** `_hk_superseded_upgrade`: an upgrade branch that has not landed, deleted when the base carries a newer Jig. */
 async function supersededUpgrade(
   s: Sweep,
@@ -421,10 +473,6 @@ async function supersededUpgrade(
 ): Promise<void> {
   const ctx = s.ctx;
   const base = s.defaultBase;
-  const sayOrPrint = (line: string): void => {
-    if (s.dry) s.out(`${line}\n`);
-    else branchSay(s, b, line);
-  };
   let localKept = false;
   const tip = await revCommit(ctx, `refs/heads/${b}`);
   if (tip !== "") {
@@ -443,7 +491,7 @@ async function supersededUpgrade(
         }
       } else {
         localKept = true;
-        sayOrPrint(`housekeeping: kept branch ${b}: superseded by Jig ${have} on ${base}, but ${notJigsWhat(j.first)}; delete it yourself once nothing on it is needed`);
+        sayOrPrint(s, b, `housekeeping: kept branch ${b}: superseded by Jig ${have} on ${base}, but ${notJigsWhat(j.first)}; delete it yourself once nothing on it is needed`);
       }
     }
   }
@@ -469,48 +517,10 @@ async function supersededUpgrade(
   const label = await versionAt(ctx, rsha);
   const j = await notJigs(ctx, defRef, rsha, label);
   if (!j.ok) {
-    if (tip !== rsha) sayOrPrint(`housekeeping: kept branch ${b} on origin: superseded by Jig ${have} on ${base}, but ${notJigsWhat(j.first)}; delete it yourself once nothing on it is needed`);
+    if (tip !== rsha) sayOrPrint(s, b, `housekeeping: kept branch ${b} on origin: superseded by Jig ${have} on ${base}, but ${notJigsWhat(j.first)}; delete it yourself once nothing on it is needed`);
     return;
   }
-  const rows = await openPrsOf(s, b, "head");
-  const stacked = rows === undefined ? undefined : await openPrsOf(s, b, "base");
-  if (rows === undefined || stacked === undefined) {
-    sayOrPrint(`housekeeping: kept branch ${b} on origin: the forge did not say whether a pull request is open on it`);
-    return;
-  }
-  if (stacked.length > 0) {
-    sayOrPrint(`housekeeping: kept branch ${b} on origin: a pull request is stacked on it`);
-    return;
-  }
-  if (rows.length > 0) {
-    const first = rows[0]?.[1] ?? "";
-    if (!prRights) {
-      sayOrPrint(`housekeeping: kept branch ${b} on origin: its pull request ${first} is open; closing it needs agent.git pr or above`);
-      return;
-    }
-    if (rows.some(([psha]) => psha !== rsha)) {
-      sayOrPrint(`housekeeping: kept branch ${b} on origin: its pull request ${first} is not at the checked commit`);
-      return;
-    }
-    if (s.dry) {
-      for (const [, url] of rows) if (url !== "") s.out(`would close pull request ${url}\n`);
-    } else {
-      const textBody = `Superseded: ${base} already carries Jig ${have}, newer than this upgrade (${branchVersion(b)}). Closed by Jig housekeeping, which also deletes the branch; restore it from this pull request if anything on it is still needed.`;
-      for (const [, url] of rows) {
-        if (!(await closePullRequest(s, b, url, textBody))) {
-          branchSay(s, b, `housekeeping: kept branch ${b} on origin: its pull request ${url} could not be closed`);
-          return;
-        }
-        s.out(`housekeeping: closed pull request ${url}: superseded by Jig ${have}\n`);
-        hkLogAt(ctx, `branch=${b} where=origin action=close-pr`);
-      }
-    }
-  }
-  if (s.dry) {
-    s.out(`would delete superseded branch ${b} on origin, if it is still at the checked commit\n`);
-    return;
-  }
-  originGo.push([b, rsha]);
+  if (await forgeLetsGo(s, b, rsha, have, prRights)) originGo.push([b, rsha]);
 }
 
 /** `_hk_branch_sweep <dry> <keep>`: delete the branches Jig made whose work has landed and that nothing here needs. */
