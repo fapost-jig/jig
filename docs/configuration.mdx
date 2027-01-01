@@ -92,6 +92,7 @@ own `config.local.yaml`: a hook is a team rule. A person sets one refusal aside 
 |---|---|---|
 | `checkout.busy_ttl` | `12h` | How long Jig still treats a record of work in this checkout as a live session. Every Jig run writes one, so a session that is around keeps refreshing its own; past this age the record is ignored — never deleted. The same age ends a session's note that it [works a task](/manual-control#order-the-work). |
 | `verify.busy_ttl` | `30m` | How long a running `jig verify` holds this clone. A second `jig verify` — in this checkout or in any worktree of it — waits for the first instead of competing with it for the machine, saying so while it waits. When your checks run through a `docker exec` prefix (Devilbox, or a `run.exec` of that shape), runs of different projects sharing that container also wait for each other. A run refreshes its record while it lives, so a suite of many hours keeps the clone; a record its run stopped refreshing — the run was killed, or its machine slept — is ignored once it is older than this. `0` never waits. In CI the mechanism is off, because parallel jobs there are the point. |
+| `verify.test_files_skip_wait` | `false` | `true` lets a `jig verify --files` that names only test files run beside a `jig verify` of another checkout instead of waiting for it. A test file is an existing file named like `a.test.ts` or `a.spec.js`, or one the PHP, Python, Ruby, Dart or shell profile takes for a test. Every other run waits, and so does one whose files your map in `.ai/verify/` sends to `ALL` or to several filters. Two runs in one checkout never run together, and the record of a shared container is still taken. Read only from `.ai/config.local.yaml`. Do not turn it on where runs share a test database, as Compose, Sail and DDEV projects may. |
 | `monitor.steps` | `10` | How many of a task's last steps [`jig monitor`](/manual-control#watch-what-is-happening-now) shows, 1 to 50. `jig monitor --steps <n>` sets it for one start. |
 
 ### Knowledge
@@ -204,7 +205,7 @@ round, about a line in `.ai/config.yaml` that sets a key Jig does not read at al
 or a setting a later version dropped.
 
 Personal settings are left out of both: Jig never reads `agent.git`, `autopilot.git`, `agent.git_staging`, `agent.ci_timeout`,
-`autopilot.unattended`, `autopilot.parallel`, `autopilot.runner`, `route.depth`, `release.merge`, `upgrade.merge`, `github.account`, `run.exec`, `run.path`,
+`autopilot.unattended`, `autopilot.parallel`, `autopilot.runner`, `route.depth`, `release.merge`, `upgrade.merge`, `github.account`, `run.exec`, `run.path`, `verify.test_files_skip_wait`,
 `claude.implement_model`, `claude.review_model`, `codex.implement_model`,
 `codex.review_model`, or any `executor.*` key from the project's file, so naming them there
 would only invite you to write a line that does nothing.
@@ -218,6 +219,7 @@ Some settings are a matter of personal taste rather than project policy. Put the
 - `housekeeping.cadence`, `housekeeping.fetch`, `housekeeping.trash_ttl`, `housekeeping.extract_ttl`,
   `housekeeping.abandoned_ttl`, `housekeeping.stale_after`;
 - `checkout.busy_ttl`, `verify.busy_ttl`, `monitor.steps`;
+- `verify.test_files_skip_wait` — read **only** from your local file; in `.ai/config.yaml` it is ignored;
 - `git.worktree_root`, `git.delete_merged_branches`;
 - `agent.git` — how far the agent takes a finished task, a specification's epic, and an
   [edit made from a page](/reading-jig-as-data#writes-on-a-branch-of-their-own): `none` (the default: you commit, and

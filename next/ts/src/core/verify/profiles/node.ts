@@ -34,7 +34,7 @@ import type { ProfileModule } from "../profile-run.ts";
 const ALL_GLOBS = "package.json package-lock.json pnpm-lock.yaml yarn.lock bun.lock bun.lockb tsconfig.json tsconfig.*.json .eslintrc .eslintrc.* eslint.config.* vite.config.* vitest.config.* jest.config.*";
 const ALL_GLOB_LIST = ALL_GLOBS.split(" ");
 
-const TEST_EXTS = ["js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts"];
+export const TEST_EXTS = ["js", "jsx", "ts", "tsx", "mjs", "cjs", "mts", "cts"];
 
 // The two kinds of path excluded from `isAssetExt` and left to map to ALL, because for them an asset change can change a test's
 // result: public/, dist/ and build/ hold what gets served or is already built, and a file under a fixtures/mocks directory may be

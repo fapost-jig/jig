@@ -84,6 +84,7 @@ export function configValueProblem(key: string, value: string, aiDir = ".ai"): s
     case "housekeeping.fetch":
     case "git.delete_merged_branches":
     case "autopilot.unattended":
+    case "verify.test_files_skip_wait":
     case "notify.autopilot":
     case "notify.interactive":
       return value === "true" || value === "false" ? undefined : "not true or false";

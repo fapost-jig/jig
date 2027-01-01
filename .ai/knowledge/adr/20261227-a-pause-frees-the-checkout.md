@@ -12,7 +12,7 @@ paths:
   - next/ts/src/core/task/park.ts
   - next/ts/src/core/task/pause-checkout.ts
 summary: Why a paused task holds no checkout, which one function says who does, why going back to a task's branch is jig checkout task and not a flag of resume, and which false reading of a free checkout that accepts.
-reviewed_at: 2026-12-27
+reviewed_at: 2027-01-01
 ---
 # A pause frees the checkout, and going back to a task is a command of its own
 
@@ -69,3 +69,9 @@ another branch, and Jig had no command that brings a checkout back to a task's b
 - A `git switch` whose `post-checkout` hook fails is reported as a refusal although HEAD moved, as `jig checkout base` does. It is left
   for a sweep.
 - Undoing it is a revert: no state field was added.
+
+## Amendment 2027-01-01: a run that skipped the queue is seen
+
+A `jig verify` that went beside the clone's holder (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass, amendment
+of this day) holds no record of the clone and is still seen as running in its checkout, by the mark on its step record, also
+while it waits for a shared container. The other limits named above are unchanged.

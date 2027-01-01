@@ -10,8 +10,10 @@ paths:
   - "profiles/**"
   - tests/run.sh
   - next/ts/src/core/verify/busy.ts
-summary: Why jig verify holds a record the whole clone can see and waits for another run, and why a run that produced no verdict — killed, or having checked nothing — is a third outcome with exit code 3 rather than a pass.
-reviewed_at: 2026-12-26
+  - next/ts/src/core/verify/test-files.ts
+  - next/ts/src/core/checkout/verifying.ts
+summary: Why jig verify holds a record the whole clone can see and waits for another run, which runs of test files alone may go beside it (a pilot, off by default), and why a run with no verdict exits 3 rather than passing.
+reviewed_at: 2027-01-01
 ---
 # ADR: One test run per clone, and a run that produced no verdict is not a pass
 
@@ -412,3 +414,45 @@ A run outside CI now takes a quarter of the cores by default
 above no longer describes it. One run per clone stays: the room that is left is the person's, two runs would take half of
 the machine's cores and keep more than that busy, and the shared resources named above are as shared as before. This
 repository's `JIG_TEST_TIMEOUT` is 3600 seconds by default outside CI (1800 in CI): the whole TypeScript suite is one test there.
+
+## Amendment 2027-01-01: a pilot lets a run that names only test files go beside a run of another checkout
+
+**What is skipped.** With `verify.test_files_skip_wait: true` in a person's own `.ai/config.local.yaml` (off by default, never
+read from `.ai/config.yaml`), a `jig verify --files` that names only test files does not wait while a run of **another** checkout
+holds the clone's record. A free record is taken as before, and a holder in the same checkout, or one that names no checkout, is
+waited for: two runs in one folder share its build and its locks. A test file is an existing file whose name ends in
+`.test.<ext>` or `.spec.<ext>` with a JavaScript or TypeScript extension (stricter than the node profile's own rule), or that the
+php, python, ruby, dart or shell profile takes for a test, whichever profiles are active (`core/verify/test-files.ts`). One that
+the project's map sends to `ALL` or to more than one filter waits. So does a list with any other path, and every run without
+`--files`. The record of a shared container is not skipped.
+
+**How such a run is seen.** It first writes `skips: clone` into its step record (`.ai/runtime/steps/<pid>`) and then looks at
+the holder again; if the mark cannot be written, it waits. A mark is believed as the clone's record is: while its process lives
+and its file is no older than `verify.busy_ttl`. Commands that change a checkout's files ask for the record's holder and for
+marks. A `jig verify` that has taken the record waits until no marked run is left in its own checkout: each side writes its own
+claim before it reads the other's, so they cannot miss each other. The run hands `JIG_VERIFY_BUSY_HELD` to what it starts, which
+now means "the run above answers for the clone's record". It keeps no `counts` file, so its tests are not counted.
+
+**Why now, against 18 and 26 December.** Those amendments left a narrowed run in the queue for three reasons. Narrowed runs ran
+the whole TypeScript suite: fixed the same day, and a `--files` run never starts a full set. Tests may share a database: still
+true, so the key is each person's own, and off. The free cores are the person's: still true, and the person who owns this machine
+agreed to lend them for a pilot. Measured on ten T2 tasks: 176 runs close to this kind (found in the `red-first` records, for the
+named files were not recorded) worked for 33 s and waited for 59 s on average, and 218 of 930 minutes before the first ship were
+spent waiting.
+
+**The pilot.** At least five T2 tasks and 100 `--files` runs at `autopilot.parallel: 3`. Every `verify_run` event says whether
+the run named only test files (`test_files_only`) and whether it skipped the queue (`queue_skipped`); an event without them is
+older and unknown. The pilot starts at the first event that skipped. It succeeds when from then on the mean `seconds` of runs
+that named only test files, skipped or not, is 60 or less, against 92 before: the runs that skipped are only those that would
+have waited, so their own mean has no base to compare with.
+
+**What stops it at once:** a test that turned green with no edit to it or to the code; exit code 3 twice; a median over 294 s for
+the long runs (196 before); a red CI on a test that passed locally in a run that skipped; a P0, a P1 or a defect after a merge
+that such a run missed by a wrong answer.
+
+**How to turn it off:** `jig config unset verify.test_files_skip_wait --local`. A run that has started is not changed.
+
+**Known limits.** "Only test files" says nothing of length: 10 of the 176 runs took over two minutes, and a map that sends a test
+file to one broad filter is not seen. `tests/run.sh` started by hand does not read marks, so it can start beside a marked run in
+the same checkout. Compose, Sail and DDEV have no container record, so a test database shared there is not protected: do not set
+the key in such a project. A checkout on an older Jig ignores the key and does not see marks.

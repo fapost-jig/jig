@@ -5,6 +5,7 @@
 import * as vfs from "../../storage/verify-files.ts";
 import { ProfileRun } from "../profile-lib.ts";
 import type { ProfileModule } from "../profile-run.ts";
+import { dartTestFile } from "../test-files.ts";
 
 // Files whose change can alter the result of any check.
 const ALL_GLOBS = ["pubspec.yaml", "pubspec.lock", "analysis_options.yaml"];
@@ -35,7 +36,7 @@ export const dart: ProfileModule = async (input, host) => {
     if (f.endsWith(".md") || f.endsWith(".rst") || f.startsWith("docs/") || f.startsWith(".ai/")) return [];
     if (p.pathMatches(f, FRONTEND_GLOBS)) return [];
     if (!f.endsWith(".dart")) return ["ALL"];
-    if (f.endsWith("_test.dart")) return [f];
+    if (dartTestFile(f)) return [f];
     if (f.startsWith("lib/")) return [`test/${f.slice("lib/".length, f.length - ".dart".length)}_test.dart`];
     return ["ALL"];
   };

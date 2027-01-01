@@ -137,7 +137,11 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
 - **One test run per clone, and the second one waits.** `jig verify` claims a record every
   worktree of the clone can see (`<clone root>/.ai/runtime/verify/busy/run`, created exclusively by
   `busyClaim` because eight waiters must not wake together;
-  adr-20261023-a-claim-is-an-exclusive-create) and waits while another run holds it. A record
+  adr-20261023-a-claim-is-an-exclusive-create) and waits while another run holds it. One kind of run goes beside it:
+  with `verify.test_files_skip_wait` on, a `--files` run that names only test files (`core/verify/test-files.ts`) does not
+  wait for a holder of another checkout; it writes `skips: clone` into its step record instead. Commands that change a
+  checkout's files ask `core/checkout/verifying.ts`, which knows both, and a run that takes the record waits until no
+  marked run is left in its own checkout. A record
   is live only while `kill -0` on its pid succeeds *and* its mtime is within `verify.busy_ttl`;
   `0` switches the mechanism off, and `CI` switches it off by itself, because parallelism there
   is deliberate. While it runs the holder may append `tests:` lines, the tests seen so far, and `first_failed:`, the first that failed (`core/verify/counts.ts`), and the
@@ -272,7 +276,8 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   by test name and `jig verify` cannot express one — it narrows by changed file — so the raw
   runner is the ordinary way to run a targeted set rather than an edit-time convenience. It
   takes no record in a tree that is not a jig project, and none when it inherits
-  `JIG_VERIFY_BUSY_HELD` from the `jig verify` that started it
+  `JIG_VERIFY_BUSY_HELD` from the `jig verify` that started it, which answers for the record whether it holds it or
+  went beside its holder. Started by hand it does not read marks
   (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass).
 - **The raw test runner is not the evidence path.** `tests/run.sh` reads no configuration:
   it does not know `verify.full_run`, never consults `.ai/verify/<profile>.map`, and prints

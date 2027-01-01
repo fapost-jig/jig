@@ -25,8 +25,11 @@ export interface VerifyRunFacts {
   /** Seconds since the epoch when the run began and when it returned. */
   readonly from: number;
   readonly to: number;
-  /** How long the run waited for the clone, or undefined when it never took it (no checks started). */
+  /** How long the run waited before its checks, or undefined when none started. A run that skipped the queue has one too. */
   readonly waited: number | undefined;
+  /** A `--files` run that named only test files; and one that did not wait for the run holding the clone. */
+  readonly testFilesOnly?: boolean | undefined;
+  readonly skipped?: boolean | undefined;
   /** The tests that passed and failed in it, where the test programs count for Jig (core/verify/counts.ts). */
   readonly tests?: Pick<Counts, "passed" | "failed" | "first"> | undefined;
 }
@@ -60,9 +63,12 @@ export async function recordVerifyRun(ctx: JigCtx, run: VerifyRunFacts): Promise
           // The wall time of the run, the wait for the clone included.
           seconds: Math.max(0, run.to - run.from),
           seconds_waiting: run.waited ?? null,
-          // The clone was taken, so checks ran: a carried green run, an inert pass or a refusal before the run never take it.
+          // Checks started: a carried green run, an inert pass or a refusal before the run never come so far.
           checked: run.waited !== undefined,
           scope: scopeOf(run.args),
+          // Written on every run, so that an event without them is an older one, of which nothing is known.
+          test_files_only: run.testFilesOnly === true,
+          queue_skipped: run.skipped === true,
           tests_passed: run.tests?.passed ?? null,
           tests_failed: run.tests?.failed ?? null,
           // The first test that failed, and when, in seconds since the epoch.

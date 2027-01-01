@@ -109,7 +109,7 @@ export class VerifyRuns {
       const over = step?.end ?? ((step === undefined ? cut : gone.has(step)) ? now : undefined);
       // The check of a command that was cut off may go on without it, and is given a moment to write its record.
       if (over === undefined || (over < end && now - end < RECORD_MS)) return [];
-      if (this.recorded(at, end)) {
+      if (this.recorded(task, at, end)) {
         // Its record tells of it from now on.
         this.seen = this.seen.filter((r) => r !== run);
         return [];
@@ -118,10 +118,13 @@ export class VerifyRuns {
     });
   }
 
-  /** Whether a run recorded for any task held the clone between these moments: only one does at a time. */
-  private recorded(from: number, to: number): boolean {
+  /**
+   * Whether a run recorded for the task held the clone, or ran beside its holder, between these moments. Of one task only: two checks
+   * of one checkout never run together, but a run of test files alone may go beside the check of another (verify.test_files_skip_wait).
+   */
+  private recorded(task: string, from: number, to: number): boolean {
     return fromStore(this.ctx, false, (db) =>
-      (db.prepare("SELECT at, data FROM event WHERE kind = 'verify_run' AND at >= ?").all(new Date(from).toISOString().slice(0, 19)) as Array<Record<string, unknown>>).some((r) => {
+      (db.prepare("SELECT at, data FROM event WHERE kind = 'verify_run' AND task = ? AND at >= ?").all(task, new Date(from).toISOString().slice(0, 19)) as Array<Record<string, unknown>>).some((r) => {
         const data = parse(String(r["data"])) ?? {};
         const end = Date.parse(String(r["at"]));
         const began = end - (Number(data["seconds"]) - Number(data["seconds_waiting"] ?? 0)) * 1000;

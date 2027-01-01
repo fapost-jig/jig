@@ -10,19 +10,17 @@ import { baseRef, headNow } from "../git/read.ts";
 import { branchDeletable, recordedBranches } from "../housekeeping/branches.ts";
 import { branchInBase, isAncestor } from "../housekeeping/remote.ts";
 import { textLines } from "../os/lines.ts";
-import { busyHolder } from "../owntree/lock.ts";
 import { paths } from "../os/paths.ts";
 import { cacheEntry, readForgeCache } from "../staging/forgecache.ts";
 import { recordChanged } from "../task/written.ts";
 import { cfg } from "../storage/config.ts";
 import { isDirectory, isRegularFile, mtimeSeconds, recordValue, runtimeDir } from "../storage/checkout.ts";
 import { byteCompare } from "../storage/bytes.ts";
-import { physicalDir, readDir } from "../storage/status.ts";
-import { cloneRoot } from "../storage/revision.ts";
+import { readDir } from "../storage/status.ts";
 import { stateFile, validTaskId, readStateValue } from "../storage/state-read.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
 import { taskBase } from "../task/current.ts";
-import { busyTtl } from "../verify/busy.ts";
+import { verifyRunningIn } from "./verifying.ts";
 import { checkoutOccupants } from "./occupants.ts";
 import { busySeconds } from "./record.ts";
 import { checkoutSession } from "./session.ts";
@@ -125,12 +123,7 @@ export async function finishedBranch(ctx: JigCtx): Promise<Leave> {
 
 /** `_upgrade_verify_here`: a `jig verify` running in this very checkout. */
 export function verifyHere(ctx: JigCtx): boolean {
-  const ttl = busyTtl(cfg(ctx, ctx.keys, "verify.busy_ttl", "30m"));
-  if (ttl <= 0) return false;
-  const holder = busyHolder(`${cloneRoot(ctx.root)}/.ai/runtime/verify`, ttl);
-  if (holder === undefined) return false;
-  const checkout = holder.slice(holder.indexOf(" ") + 1);
-  return (physicalDir(checkout) ?? checkout) === (physicalDir(ctx.root) ?? ctx.root);
+  return verifyRunningIn(ctx, ctx.root) !== undefined;
 }
 
 /** The path of the worktree that has `branch` checked out, "" when none does. */

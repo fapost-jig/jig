@@ -6,6 +6,7 @@
 import * as vfs from "../../storage/verify-files.ts";
 import { ProfileRun } from "../profile-lib.ts";
 import type { ProfileModule } from "../profile-run.ts";
+import { rubyTestFile } from "../test-files.ts";
 
 // Files whose change can alter the result of any test.
 const TEST_ALL_GLOBS = "Gemfile Gemfile.lock spec/spec_helper.rb spec/rails_helper.rb test/test_helper.rb config/* .rspec";
@@ -27,9 +28,6 @@ export const ruby: ProfileModule = async (input, host) => {
   // `_rb_gem_locked <gem>`: the gem is a locked dependency (a four-space `<gem> (` line of Gemfile.lock).
   const lock = vfs.isFile(at("Gemfile.lock")) ? (vfs.readText(at("Gemfile.lock")) ?? "") : undefined;
   const gemLocked = (gem: string): boolean => lock !== undefined && lock.split("\n").some((l) => l.startsWith(`    ${gem} (`));
-
-  // `_rb_is_test_file <path>`.
-  const isTestFile = (f: string): boolean => (f.startsWith("spec/") && f.endsWith("_spec.rb")) || (f.startsWith("test/") && f.endsWith("_test.rb"));
 
   const viaRails = (): boolean => vfs.isFile(at("bin/rails"));
   const viaRake = (): boolean => vfs.isFile(at("Rakefile")) && vfs.isDir(at("test"));
@@ -106,7 +104,7 @@ export const ruby: ProfileModule = async (input, host) => {
     if (p.pathMatches(f, BUILD_ALL_GLOBS)) return ["ALL"];
     if (!p.pathMatches(f, FRONTEND_NOT_GLOBS) && p.pathMatches(f, FRONTEND_GLOBS)) return [];
     if (!f.endsWith(".rb")) return ["ALL"];
-    if (isTestFile(f)) return [f];
+    if (rubyTestFile(f)) return [f];
     if (f.startsWith("app/")) {
       const rest = f.slice("app/".length, f.length - ".rb".length);
       return [runner === "rspec" ? `spec/${rest}_spec.rb` : `test/${rest}_test.rb`];

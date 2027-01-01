@@ -50,6 +50,7 @@ Absent keys take the default. Paths are not configurable.
 | `knowledge.require_frontmatter` | `true` | | `jig knowledge check` fails on missing frontmatter |
 | `verify.full_run` | `local` | | `local` runs everything by default; `ci` narrows a flag-less `jig verify` to changed files, trusting CI to run the full set on the pull request; under either, a change no check reads passes in one line (adr-20261213-verify-passes-a-change-no-check-reads) |
 | `verify.busy_ttl` | `30m` | yes | how long a run record still counts as a live `jig verify` on this clone; a second run waits while one is live, `0` never waits, and `CI` switches the whole mechanism off (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass) |
+| `verify.test_files_skip_wait` | `false` | only | `true`: a `jig verify --files` that names only test files does not wait while a run of another checkout holds the clone; it runs beside it (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass, amendment 2027-01-01). Only the word `true` turns it on |
 | `monitor.steps` | `10` | yes | how many of a task's last steps `jig monitor` shows; `--steps <n>` answers before it. A value that is no whole number from 1 to 50 reads as the default |
 | `run.exec` | `auto` | only | where this machine runs the project's checks: `auto` detects (Laravel Sail, DDEV, Lando, a devcontainer, a docker compose service mounting the project, Devilbox) and refuses when a container is likely but unrecognised; `host` runs them here; anything else is a command prefix of plain words put in front of each check (adr-20261001-checks-run-where-the-project-runs) |
 | `run.path` | `auto` | only | a directory put first on `PATH` for the checks when they run on this machine — a host runtime that is not first there; `auto` takes the Laravel Herd detector's answer, nothing otherwise (adr-20261001-checks-run-where-the-project-runs) |
@@ -93,7 +94,7 @@ Values `set` accepts, per key:
 |---|---|
 | `housekeeping.cadence` | whole days (`3d` or `3`) |
 | `housekeeping.trash_ttl`, `housekeeping.extract_ttl`, `housekeeping.abandoned_ttl`, `housekeeping.stale_after`, `checkout.busy_ttl`, `verify.busy_ttl` | `<n>[dhms]`; `verify.busy_ttl` also takes `0` |
-| `housekeeping.fetch`, `git.delete_merged_branches`, `autopilot.unattended`, `notify.autopilot`, `notify.interactive` | `true` or `false` |
+| `housekeeping.fetch`, `git.delete_merged_branches`, `autopilot.unattended`, `notify.autopilot`, `notify.interactive`, `verify.test_files_skip_wait` | `true` or `false` |
 | `agent.git`, `autopilot.git`, `agent.git_staging` | `none`, `commit`, `push`, `pr`, `merge` |
 | `agent.ci_timeout` | whole minutes, 0 to 9999 |
 | `autopilot.parallel` | a whole number, 1 to 16 |

@@ -2,17 +2,20 @@
 // such process, `<clone root>/.ai/runtime/steps/<pid>`, of `key: value` lines. It is written whole beside its place and moved there, and
 // its time is set anew every few seconds, so that a reader can tell a process that lives from another one with the same id.
 //
-// It is a courtesy: nothing here may fail, hold up or change the exit status of the command it tells of, so every error is swallowed.
-// The command removes its own file when it ends in any way it can see. A file whose process is gone tells that the command was cut off;
-// it stays for a while to say so, and the next `jig verify` or `jig task ship` takes it away. A reader removes nothing.
+// Nothing here may fail or change the exit status of the command it tells of, so every error is swallowed. A run that did not wait for
+// the clone because it names only test files (verify.test_files_skip_wait) marks its file `skips: clone`: the marked run is waited for
+// by a later `jig verify` of its checkout and asked for by every command that would change the checkout's files, so where the mark
+// cannot be written the run does not skip. The command removes its own file when it ends in any way it can see. A file whose process is
+// gone tells that the command was cut off; it stays for a while to say so, and the next `jig verify` or `jig task ship` takes it away. A reader removes nothing.
 
 import type { JigCtx } from "./context.ts";
 import { paths } from "./os/paths.ts";
+import { physicalDir } from "./storage/owntree.ts";
 import { cloneRoot } from "./storage/revision.ts";
 import { putFile } from "./storage/taskwrite.ts";
 import * as vfs from "./storage/verify-files.ts";
 import { realBusyIo } from "./verify/busy.ts";
-import type { BusyIo } from "./verify/busy.ts";
+import type { BusyIo, Marks } from "./verify/busy.ts";
 
 const COMMANDS = ["jig verify", "jig task ship"] as const;
 type StepCommand = (typeof COMMANDS)[number];
@@ -37,6 +40,8 @@ export class RunStep {
   private now = "";
   /** The line that says since when it is at its parts, the waits before the first of them left out; "" until then. */
   private checks = "";
+  /** The run went beside the one that holds the clone, and says so. */
+  private marked = false;
   private readonly rest: () => void;
 
   constructor(io: BusyIo, dir: string, head: string) {
@@ -57,12 +62,34 @@ export class RunStep {
     if (this.dir === "" || now === this.now) return;
     this.now = now;
     if (name !== "" && this.checks === "") this.checks = `checks: ${this.io.now()}\n`;
+    this.write();
+  }
+
+  private write(): boolean {
     try {
-      putFile(this.file, `${this.head}${this.checks}${now}`, paths.join(this.dir, `.tmp.${this.io.pid}`));
+      const skips = this.marked ? "skips: clone\n" : "";
+      putFile(this.file, `${this.head}${skips}${this.checks}${this.now}`, paths.join(this.dir, `.tmp.${this.io.pid}`));
+      return true;
     } catch {
-      // The step before would be a wrong one.
-      vfs.removeFile(this.file);
+      // The step before would be a wrong one; of a marked run a stale one is better than none, which would hide the run.
+      if (!this.marked) vfs.removeFile(this.file);
+      return false;
     }
+  }
+
+  /** Says that the run goes beside the one that holds the clone. False where that cannot be written, and then it must wait. */
+  mark(): boolean {
+    if (this.dir === "") return false;
+    this.marked = true;
+    if (this.write()) return true;
+    this.marked = false;
+    return false;
+  }
+
+  unmark(): void {
+    if (!this.marked) return;
+    this.marked = false;
+    if (this.dir !== "") this.write();
   }
 
   /** The command is over, and nothing of it is left. */
@@ -109,6 +136,38 @@ function sweep(dir: string, io: BusyIo): void {
 
 const ageOf = (file: string, io: BusyIo): number => Math.max(0, io.now() - Math.floor((vfs.mtimeMs(file) ?? 0) / 1000));
 
+const samePlace = (a: string, b: string): boolean => (physicalDir(a) ?? a) === (physicalDir(b) ?? b);
+
+/** The `key: value` lines of a step file. */
+const linesOf = (file: string): Map<string, string> =>
+  new Map((vfs.readText(file) ?? "").split("\n").map((l) => [l.slice(0, l.indexOf(": ")), l.slice(l.indexOf(": ") + 2)]));
+
+/**
+ * A marked run of another process in the checkout `folder`, with the seconds since it began. It is believed as the clone's record is:
+ * while its process lives and its file is no older than `ttl` (verify.busy_ttl), not only for the minute a reader of steps allows.
+ */
+export function markedIn(folder: string, ttl: number, io: BusyIo = realBusyIo): { readonly age: number } | undefined {
+  const dir = stepsDir(folder);
+  for (const { name } of vfs.dirEntries(dir)) {
+    if (!/^[1-9][0-9]*$/.test(name) || Number(name) === io.pid) continue;
+    const file = paths.join(dir, name);
+    const says = linesOf(file);
+    if (says.get("skips") !== "clone" || says.get("pid") !== name || !samePlace(says.get("checkout") ?? "", folder)) continue;
+    if (!io.alive(Number(name)) || ageOf(file, io) > ttl) continue;
+    return { age: Math.max(0, io.now() - (Number(says.get("began")) || io.now())) };
+  }
+  return undefined;
+}
+
+/** What `busyAcquire` does with the marks: this run's own, which it may set only with `mayskip`, and the others of its checkout. */
+export function stepMarks(ctx: JigCtx, step: RunStep, mayskip: boolean, io: BusyIo): Marks {
+  return {
+    mark: mayskip ? () => step.mark() : undefined,
+    unmark: () => step.unmark(),
+    otherHere: (ttl) => markedIn(ctx.root, ttl, io) !== undefined,
+  };
+}
+
 /** What a file says of its command. */
 export interface SeenStep {
   readonly command: StepCommand;
@@ -135,7 +194,7 @@ export function readSteps(root: string, io: BusyIo = realBusyIo): SeenStep[] {
   for (const { name } of vfs.dirEntries(dir)) {
     if (!/^[1-9][0-9]*$/.test(name)) continue;
     const file = paths.join(dir, name);
-    const says = new Map((vfs.readText(file) ?? "").split("\n").map((l) => [l.slice(0, l.indexOf(": ")), l.slice(l.indexOf(": ") + 2)]));
+    const says = linesOf(file);
     const of = (key: string): string => says.get(key) ?? "";
     const command = COMMANDS.find((c) => c === of("command"));
     if (command === undefined || of("pid") !== name || !/^[0-9]+$/.test(of("began"))) continue;

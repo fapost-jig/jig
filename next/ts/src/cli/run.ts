@@ -390,23 +390,29 @@ async function runCommand(opts: RunOpts): Promise<number> {
       const from = ctx.clock.epoch();
       let waited: number | undefined;
       let tests: Counts | undefined;
+      let testFilesOnly: boolean | undefined;
+      let skipped: boolean | undefined;
       const rc = await runVerify(
         ctx,
         rest,
         opts.stdin ?? (() => Promise.resolve("")),
         seen,
-        (s) => {
+        (s, skip) => {
           waited = s;
+          skipped = skip;
         },
         (c) => {
           tests = c;
+        },
+        (only) => {
+          testFilesOnly = only;
         },
       );
       const to = ctx.clock.epoch();
       if (rc !== 0) await recordRed(ctx, said);
       await noteVerify(ctx, rest, rc, said);
       // The run's clone lock was given back when `runVerify` returned, so writing the store holds nobody up.
-      await recordVerifyRun(ctx, { args: rest, code: rc, from, to, waited, tests });
+      await recordVerifyRun(ctx, { args: rest, code: rc, from, to, waited, tests, testFilesOnly, skipped });
       return rc;
     } catch (e) {
       const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
