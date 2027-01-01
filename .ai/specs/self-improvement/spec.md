@@ -129,8 +129,15 @@ proactive about it, not only learn after the fact.)
   when a team needs another member's history.
 - Dropping review automatically for a class when its numbers are good — set aside until the numbers
   exist.
-- Evaluating Jig on reference tasks (`harness-evals-idea`) — set aside until `task-metrics` gives a
-  baseline; it is the fog item of the roadmap.
+- Evaluating Jig on a standing set of reference tasks, run whole before and after a change — set aside
+  2027-01-01 (`JIG-26-harness-evals-idea`). The number to compare by, P0–P2 findings at the first review, is known
+  for 11 closed T2 tasks (mean 2.5, spread 2.1) and for no T1, whose route has no review. If runs of one task
+  differ as much as chance alone would make them, which nobody has measured, showing that a change halves the
+  findings takes about 26 runs on each side: about $1,000 and 90 hours of runs at the T2 median ($19, 1.7 hours).
+  A quarter fewer takes about 100 on each side. About two merges a day change the skills, so a result is soon about
+  an older text, and past tasks leak their answers through git history and knowledge. Instead, a changed instruction can be tried on a few past cases
+  (convention-blind-trial). Reopen when a change to the model of a stage that writes or reviews code is
+  proposed for good, or when a text that passed such a trial is taken back for harm the trial could not show.
 - A compaction counter with a threshold — set aside 2027-01-01: over 201 sessions of this repository harm
   after compactions could be neither shown nor ruled out, and at two or more compactions 10 of 175
   `task start` calls came from a session that led tasks itself; reopen when a second project shows a
