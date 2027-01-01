@@ -142,7 +142,9 @@ project owns.
   (adr-20261117-an-upgrade-is-built-in-jigs-own-tree-and-merges-itself). Link
   mode stays an in-place upgrade.
 - Connecting hooks: `core/install/hook-entries.ts` (the table of groups, one source for hints, created file and insertion), `core/install/runtime-config.ts` (the pure editor and decision table), `core/install/hooks.ts` (read, write, records) and `core/install/hook-connected.ts` (the one test of "connected", read at the run's root and the clone's main checkout)
-  (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
+  (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). A file the repository's `.gitignore` hides is per copy of the
+  project and is decided apart: no record, written only by a first `init`, `init --hooks` (`core/install/init-hooks.ts`) or
+  `--session-hook`, `keep-ignored` elsewhere, never pending (the same ADR, amendment of 2027-01-01).
 - The adapter contract: where each runtime's skills live and how a skill is transformed
   on the way in; in the TypeScript port also where its agents live (`adapters/<name>/agents/*`, placed
   whole like a skill file, never counted as a pending upgrade).
@@ -180,7 +182,8 @@ project owns.
   runs housekeeping (which moves and later deletes workspaces) at each session start;
   `-NoSessionHook` leaves the hook out. `jig init` and `jig upgrade` themselves connect the after-edit check hook, in
   `.claude/settings.json` and `.codex/hooks.json`, as one new group each and nothing else changed, and record it in the
-  manifest header so a removal stays removed (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). That hook
+  manifest header so a removal stays removed; a file the project ignores gets its hook per copy instead, as above
+  (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). That hook
   (`jig-check-hook`, `PostToolUse`), which runs the project's own linter and type check on the file the agent just
   edited, its checks silent where there is nothing to check; at a file's first edit in a session it also hands the agent that file's
   knowledge (adr-20261216-a-check-on-every-edit-reports-to-the-agent, adr-20261217-the-edit-hook-hands-a-files-knowledge-once-a-session).

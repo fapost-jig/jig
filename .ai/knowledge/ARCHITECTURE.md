@@ -39,7 +39,7 @@ compile cache before it imports it and tells `jig doctor` which it ran, the bund
 
 The runtime hooks (`scripts/jig-session-hook`, `jig-session-end-hook`, `jig-notify-hook`) only start the port through
 the launcher beside them with a hidden word; where it cannot start, they do nothing and exit 0 (adr-20261221-jig-connects-its-hooks-into-the-runtime-config keeps their
-names and their call through `bash`; adr-20261221-jig-connects-its-hooks-into-the-runtime-config: `jig init` and `jig upgrade` connect check-on-edit, `init --session-hook` the two session hooks, and the notify hook never, it stays in `settings.local.json` through `jig-setup`). A fourth, `scripts/jig-check-hook`, is the one hook that answers: it waits for the
+names and their call through `bash`; adr-20261221-jig-connects-its-hooks-into-the-runtime-config: `jig init` and `jig upgrade` connect check-on-edit (in a file git hides only a first `init` and `jig init --hooks` do), `init --session-hook` the two session hooks, and the notify hook never, it stays in `settings.local.json` through `jig-setup`). A fourth, `scripts/jig-check-hook`, is the one hook that answers: it waits for the
 port (hidden word `__check-hook`, `next/ts/src/core/editcheck/`), runs the project's own fast checks of the edited
 file, on this machine or in a running container (adr-20261231-the-edit-hook-checks-in-a-running-container), and passes status 2 and the findings on stderr to the runtime, and, at the first edit of a file in a session, hands
 the agent the rows `jig context --no-task --files` gives for it, once per document per session: as the runtime's
@@ -298,7 +298,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
 - Connecting a hook is no adapter function any more: `jig init` and `jig upgrade` insert Jig's own group into the
   runtime's config file (`core/install/hooks.ts`, the table of groups in `core/install/hook-entries.ts`, the editor in
   `core/install/runtime-config.ts`) and record it in the manifest header (`hook.<runtime>.<hook>`). `check-on-edit` is
-  connected by both commands; the session start and end hooks only by `init --session-hook`. A file that is not plain
+  connected by both commands; the session start and end hooks only by `init --session-hook`. A file the repository's
+  `.gitignore` hides holds no record and is connected per copy of the project, by a first `init` or `init --hooks`
+  (`core/install/init-hooks.ts`), never by `upgrade`. A file that is not plain
   JSON is refused, and the hint of the adapter (`adapter_<name>_check_hook_hint`, and the session hook hint) is what a
   person pastes then (adr-20261221-jig-connects-its-hooks-into-the-runtime-config, which replaces ADR-0024's
   "never edits" and keeps its detection by substring).

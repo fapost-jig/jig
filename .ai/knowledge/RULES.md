@@ -276,7 +276,8 @@
   records the hash jig last wrote there, the region still hashes to it, and the marker pair
   reads unambiguously. Fail any one of the four and the project's text stays, reported and
   untouched. Removing the markers keeps the section removed, as deleting the session-hook
-  line keeps the hook gone (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). One path moves the record without replacing any
+  line keeps the hook gone (in a file git hides, until a person gives `--session-hook` again)
+  (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). One path moves the record without replacing any
   text: a region that already reads byte for byte what the source would write is recorded
   as `already-placed`, which is how a run interrupted between writing the section and
   writing the manifest is finished by repeating it. It is a stronger test than the third
@@ -284,13 +285,17 @@
   (adr-20260926-an-interrupted-upgrade-is-repeated-not-rolled-back).
   (adr-20260924-jig-owns-a-marked-section-of-the-instructions)
   The hook groups are Jig's own entries in `.claude/settings.json` and `.codex/hooks.json`, found by their script's name:
-  `check-on-edit` is connected by `init` and `upgrade`, the session hooks only by `init --session-hook`. Jig inserts one
+  `check-on-edit` is connected by `init` and `upgrade`, the session hooks only by `init --session-hook`. A file the
+  repository's `.gitignore` hides is written only when a person asks for that copy of the project (the first `init`,
+  `init --hooks`, `init --session-hook`), never by `upgrade`, and holds no record in the manifest, so what follows about a
+  record and about showing an upgrade's write is of the other files. Jig inserts one
   new group at the end of the file's own list and changes no other byte, and only when all hold: the write is shown (the
   output, `--dry-run`, the upgrade's commit and pull request), the file reads as plain JSON whose path to the list is
   unambiguous, the result reads back as the old file plus that one group, the script's name is in no other settings file
   the runtime reads, and the manifest header holds no record of a group Jig wrote there that is now gone. A removed
   group stays removed (`keep-removed`); a group whose hash is the record's is replaced when the version writes it
-  differently, one that is not is kept (`keep-modified`); anything ambiguous is a refusal that names the file and leaves it
+  differently, one that is not is kept (`keep-modified`); in a hidden file a group is replaced only when `formerly`
+  in `hook-entries.ts` lists its hash; anything ambiguous is a refusal that names the file and leaves it
   as it is (adr-20261221-jig-connects-its-hooks-into-the-runtime-config).
 - Remote merge state is never written into a task `state` file. (ADR-0005)
 - A capability is passed to a profile only when its `profile.yaml` declares it, and is

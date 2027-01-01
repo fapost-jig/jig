@@ -23,21 +23,22 @@ them, see [What's next](/roadmap).
 
 {/* Each entry names the Jig task that closes it. The entry is removed by that task's own pull request, the one that merges the fix. Rule: .ai/knowledge/conventions/documentation.md */}
 
-{/* Closed by JIG-58 (finding F3 of hooks-on-upgrade): removed once a hook written only into a gitignored runtime file leaves no committed record that reads as removed in another clone. */}
-### A gitignored `.claude/settings.json` leaves your colleagues without the check after each edit
+{/* Closed by the sweep that takes finding F3 of hooks-on-upgrade (deferred): what is left of it after JIG-58-hook-in-ignored-settings closed the .gitignore case. Removed once a hook in a file hidden only by personal excludes leaves no record that reads as removed elsewhere. */}
+### A settings file hidden only by your own excludes can still read as a hook removed
 
-**What you see.** In a project that gitignores `.claude/settings.json` or `.codex/hooks.json`,
-`jig init` or `jig upgrade` connects the check-on-edit hook in your own copy of the file, and records
-that it did in `.ai/manifest`, which is committed. A colleague's clone, or a new one of yours, has the
-record and no entry, so its `jig upgrade` says `keep-removed .claude/settings.json (check-on-edit hook)`
-and `jig doctor` says you removed it.
+**What you see.** `.claude/settings.json` or `.codex/hooks.json` is hidden by your `core.excludesFile` or
+`.git/info/exclude`, and not by the project's `.gitignore`. `jig init` or `jig upgrade` connects the
+check-on-edit hook in your copy and records that in `.ai/manifest`, which is committed. A colleague's clone,
+or a new one of yours, has the record and no entry, so its `jig upgrade` says `keep-removed` and
+`jig doctor` says you removed it.
 
 **What it costs.** The check after each edit, and the rules handed at a file's first edit, never run
 in those clones; nothing else breaks.
 
-**What to do instead.** In each such clone, add the lines from
-[A check after each edit](/configuration#a-check-after-each-edit) to the runtime's file by hand, or put
-them in `.claude/settings.local.json`; Jig counts a hook connected there.
+**What to do instead.** Name the file in the project's `.gitignore`, then in each clone that wants the hook
+take your own rule for it out and run `.ai/scripts/jig init --hooks`. A rule of yours that hides the whole
+folder, such as `.claude/` in `.git/info/exclude`, wins over the `.gitignore` line for the file. Or add the lines from
+[A check after each edit](/configuration#a-check-after-each-edit) to the runtime's file by hand.
 
 {/* Closed by the sweep that takes finding F3 of finish-metrics-db (deferred): removed once `implement_model` is null with a reason for a task whose implement ran in another runtime's process. */}
 ### `jig metrics` can name the coordinator's model for a stage another runtime did

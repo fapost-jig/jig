@@ -596,7 +596,9 @@ a file with comments or a trailing comma, which Jig cannot edit with certainty, 
 run names it. The run prints the line (`install .claude/settings.json (check-on-edit hook)`),
 `--dry-run` shows it without writing, and the upgrade's commit and pull request list it. A hook
 you delete stays deleted: the manifest remembers that Jig connected it, and the next upgrade says
-`keep-removed`. The session hooks are not connected by an upgrade; they come only with
+`keep-removed`. A file your `.gitignore` hides is different: an upgrade does not write it, says `keep-ignored` where
+the hook is missing, and `jig init --hooks` connects it in the copy you run it in
+([When git ignores the settings file](/configuration#when-git-ignores-the-settings-file)). The session hooks are not connected by an upgrade; they come only with
 `jig init --session-hook`.
 
 ## An upgrade is a change of its own
@@ -942,9 +944,10 @@ Nothing needs converting.
 - **Add the lines yourself where the upgrade says `keep-malformed`.** A runtime file with comments or a
   trailing comma is not edited; the lines to add are under `Manual steps:`
   ([A check after each edit](/configuration#a-check-after-each-edit)).
-- **If your project gitignores `.claude/settings.json` or `.codex/hooks.json`**, the hook is written
-  into your own copy while its record is committed, and a colleague's clone reads that record as a
-  hook removed ([Known issues](/known-issues)).
+- **If your project gitignores `.claude/settings.json` or `.codex/hooks.json`**, 1.4.0 writes the hook
+  into your own copy and commits its record, which a colleague's clone reads as a hook removed. A later Jig
+  ignores that record: upgrade, then run `.ai/scripts/jig init --hooks` in each copy that wants the hook
+  ([When git ignores the settings file](/configuration#when-git-ignores-the-settings-file)).
 
 **What you will notice.**
 

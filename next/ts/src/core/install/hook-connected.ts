@@ -18,11 +18,17 @@ function names(rootsOf: readonly string[], file: string, marker: string): boolea
 }
 
 /**
- * Any file the runtime reads for this hook names its script. The file Jig writes is tracked, so only the run's own copy counts;
- * the others (gitignored) are read at the main checkout too.
+ * The first file the runtime reads for this hook that names its script. The file Jig writes is the run's own copy's, tracked or
+ * hidden by the project (a hidden one is in each copy apart), so only that copy counts; the runtime's local settings are read at
+ * the main checkout too.
  */
+export function connectedAt(project: string, e: HookEntry): string | undefined {
+  return e.connectedIn.find((f) => names(f === e.file ? [project] : roots(project), f, e.marker));
+}
+
+/** Any file the runtime reads for this hook names its script. */
 export function hookConnected(project: string, e: HookEntry): boolean {
-  return e.connectedIn.some((f) => names(f === e.file ? [project] : roots(project), f, e.marker));
+  return connectedAt(project, e) !== undefined;
 }
 
 /** A file other than the one Jig writes names the script: the hook is the person's own, connected there. */

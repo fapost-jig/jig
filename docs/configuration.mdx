@@ -753,7 +753,7 @@ comments or a trailing comma, or whose structure is not what a runtime reads, is
 `keep-malformed` with the reason, and `jig init` prints the lines to add by hand. A hook already connected in
 `.claude/settings.local.json` is not added a second time.
 
-To turn it off, delete its entry from the file. Jig remembers that it connected the hook (a `hook.*` line in the header of
+To turn it off, delete its entry from the file. In a file git tracks, Jig remembers that it connected the hook (a `hook.*` line in the header of
 `.ai/manifest`), so an entry you removed is not added back: the next upgrade says `keep-removed`. To turn it on again,
 add the lines below; an entry identical to Jig's is taken as Jig's again. `jig status` and `jig doctor` report
 `check-on-edit hook (claude): installed | not installed`, and `jig doctor` also says whether `jig upgrade` connects it or the lines are yours to add:
@@ -795,6 +795,42 @@ Codex has the same hook on `apply_patch`, in `.codex/hooks.json`. Codex asks you
 ```
 
 It has not been tried in a live Codex session or on Windows yet; see [Known issues](/known-issues).
+
+### When git ignores the settings file
+
+If your project's `.gitignore` hides `.claude/settings.json` or `.codex/hooks.json`, a hook written there stays in one
+copy of the project: one clone, or one worktree. No commit or upgrade brings it to the others, so Jig connects it there
+only when you ask. In each copy that wants it, run:
+
+```bash
+.ai/scripts/jig init --hooks
+```
+
+```text
+install .claude/settings.json (check-on-edit hook)
+install .codex/hooks.json (check-on-edit hook)
+Codex asks you to approve the check-on-edit hook in /hooks before it runs it.
+```
+
+- It writes the hooks of ignored files and nothing else: not `.ai/manifest`, not `.gitignore`, not your knowledge. Add
+  `--session-hook` for the session hooks; no other flag is taken with it. It needs no Jig source on the machine, and
+  refuses a Jig of another version than the project's (link mode aside), saying what to run instead.
+- The messages of `jig upgrade`, `jig init` and `jig doctor` name the command that works here, by the code
+  `.ai/scripts` holds. Where that is older than the Jig that ran them, they name `jig upgrade` first; in link mode, where an
+  upgrade does not move `.ai/scripts`, they name `jig init --hooks`, run by the Jig on your `PATH`. An upgrade that leaves
+  something to merge says the command works once that is merged.
+- Of a file git does not ignore it only reports: the hook is there, was removed, or comes with `jig upgrade`.
+- It ends with exit status 1 when it left a file that may be ignored without its hook: a file Jig cannot edit (the
+  lines to add are printed), a file holding two entries of the hook, or a file git could not answer for. A project
+  with no Jig install, another version and another flag are refused with status 1 too, with nothing changed.
+- The first `jig init` of a project connects the hooks whether or not git ignores the files. A repeated `jig init`,
+  `jig upgrade` and `jig doctor` do not write an ignored file: where the hook is missing they say `keep-ignored`, or
+  name the command above, and nothing is left pending. Nothing is recorded for such a file, so an entry you delete is
+  not brought back by itself; `jig init --hooks` adds it again.
+- For worktrees, list the files in [`worktree.carry`](#git-and-branches) (`worktree.carry: [.claude/settings.json,
+  .codex/hooks.json]`), and each new worktree gets a copy from the main checkout.
+- Only the repository's own `.gitignore` files count. A file hidden only by your own excludes (`core.excludesFile`,
+  `.git/info/exclude`) is treated as a shared one.
 
 ## Environment variables
 

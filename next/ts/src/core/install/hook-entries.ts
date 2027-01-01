@@ -24,6 +24,12 @@ export interface HookEntry {
   /** What a command of Jig's own group contains. */
   readonly marker: string;
   readonly group: HookGroup;
+  /**
+   * The hashes (`hookHash`) of the groups this entry had in earlier releases. A file git hides holds no record of what Jig wrote,
+   * so this is how Jig knows its own former group there. When `group` changes, append the hash it had: append, never replace
+   * (test/hook-groups-pinned.test.ts holds it).
+   */
+  readonly formerly: readonly string[];
   /** Whether `jig init` and `jig upgrade` connect it unasked; the session hooks only on `jig init --session-hook`. */
   readonly auto: boolean;
   /** What output names it: `check-on-edit hook`. */
@@ -60,10 +66,10 @@ const CLAUDE_LOCAL = ".claude/settings.local.json";
 
 /** Every hook Jig can connect, the session hooks first as the file `--session-hook` used to create listed them. */
 export const HOOK_ENTRIES: readonly HookEntry[] = [
-  { runtime: "claude", hook: "session-start", file: CLAUDE_SETTINGS, connectedIn: [CLAUDE_SETTINGS], event: "SessionStart", marker: "jig-session-hook", group: SESSION_START, auto: false, label: "session-start hook" },
-  { runtime: "claude", hook: "session-end", file: CLAUDE_SETTINGS, connectedIn: [CLAUDE_SETTINGS], event: "SessionEnd", marker: "jig-session-end-hook", group: SESSION_END, auto: false, label: "session-end hook" },
-  { runtime: "claude", hook: "check-on-edit", file: CLAUDE_SETTINGS, connectedIn: [CLAUDE_SETTINGS, CLAUDE_LOCAL], event: "PostToolUse", marker: "jig-check-hook", group: CLAUDE_CHECK, auto: true, label: "check-on-edit hook" },
-  { runtime: "codex", hook: "check-on-edit", file: ".codex/hooks.json", connectedIn: [".codex/hooks.json"], event: "PostToolUse", marker: "jig-check-hook", group: CODEX_CHECK, auto: true, label: "check-on-edit hook" },
+  { runtime: "claude", hook: "session-start", file: CLAUDE_SETTINGS, connectedIn: [CLAUDE_SETTINGS], event: "SessionStart", marker: "jig-session-hook", group: SESSION_START, formerly: [], auto: false, label: "session-start hook" },
+  { runtime: "claude", hook: "session-end", file: CLAUDE_SETTINGS, connectedIn: [CLAUDE_SETTINGS], event: "SessionEnd", marker: "jig-session-end-hook", group: SESSION_END, formerly: [], auto: false, label: "session-end hook" },
+  { runtime: "claude", hook: "check-on-edit", file: CLAUDE_SETTINGS, connectedIn: [CLAUDE_SETTINGS, CLAUDE_LOCAL], event: "PostToolUse", marker: "jig-check-hook", group: CLAUDE_CHECK, formerly: [], auto: true, label: "check-on-edit hook" },
+  { runtime: "codex", hook: "check-on-edit", file: ".codex/hooks.json", connectedIn: [".codex/hooks.json"], event: "PostToolUse", marker: "jig-check-hook", group: CODEX_CHECK, formerly: [], auto: true, label: "check-on-edit hook" },
 ];
 
 /**

@@ -15,7 +15,8 @@ import { Profiles, validName } from "../verify/profiles.ts";
 import { requireBundledSource } from "./bundled-source.ts";
 import { adapterNamed } from "./adapters.ts";
 import type { Adapter } from "./adapters.ts";
-import { CODEX_APPROVAL_NOTE, applyHooks, hookLine, hookNote, hookRecords, mergeRecords, planHooks } from "./hooks.ts";
+import { CODEX_APPROVAL_NOTE, applyHooks, hookLine, hookNote, hiddenHooks, hookRecords, mergeRecords, hooksStepAt, planHooks } from "./hooks.ts";
+import { initHooks } from "./init-hooks.ts";
 import { manifestEntries, manifestHeader, manifestPaths, writeManifest } from "./manifest.ts";
 import { linesToAppend } from "./project-lines.ts";
 import { sectionHash, sectionState } from "./section.ts";
@@ -32,10 +33,12 @@ interface Flags {
   quiet: boolean;
   sessionHook: boolean;
   unreleased: boolean;
+  /** Only connect the hooks of the settings files git hides (init-hooks.ts). */
+  hooks: boolean;
 }
 
 export function parseFlags(args: readonly string[]): Flags {
-  const f: Flags = { from: undefined, link: false, linkGiven: false, adapters: undefined, profiles: undefined, quiet: false, sessionHook: false, unreleased: false };
+  const f: Flags = { from: undefined, link: false, linkGiven: false, adapters: undefined, profiles: undefined, quiet: false, sessionHook: false, unreleased: false, hooks: false };
   for (let i = 0; i < args.length; i++) {
     const a = args[i] as string;
     const value = (): string => {
@@ -63,12 +66,18 @@ export function parseFlags(args: readonly string[]): Flags {
       case "--session-hook":
         f.sessionHook = true;
         break;
+      case "--hooks":
+        f.hooks = true;
+        break;
       case "--unreleased":
         f.unreleased = true;
         break;
       default:
         throw die(`init: unknown argument: ${a}`);
     }
+  }
+  if (f.hooks && (f.from !== undefined || f.linkGiven || f.adapters !== undefined || f.profiles !== undefined || f.unreleased)) {
+    throw die("init: --hooks takes only --session-hook and --quiet");
   }
   return f;
 }
@@ -326,6 +335,11 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     if (!f.quiet) out.out(`${line}\n`);
   };
   const root = ctx.root;
+  // Before any source is looked for: the hook groups are this jig's own, and nothing else of the project is touched.
+  if (f.hooks) {
+    const runtimes = dedup(cfgListWords(ctx, "adapters", "claude codex"));
+    return initHooks({ ctx, out, runtimes, running: fallbackVersion(ctx), sessionHook: f.sessionHook, quiet: f.quiet });
+  }
 
   let source: string;
   if (f.from !== undefined) {
@@ -521,13 +535,18 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
   // 7b. the hooks of the runtimes: connected into each runtime's own file before the manifest is written, which records them
   // (adr-20261221-jig-connects-its-hooks-into-the-runtime-config). check-on-edit needs no flag; the session hooks come with --session-hook.
   const priorHooks = hookRecords(ctx);
-  const connected = applyHooks(root, planHooks(root, adapterNames, { sessionHook: f.sessionHook, records: priorHooks }));
+  // A file git hides is written by the first install only: a repeat must not bring back a hook a person removed from it.
+  const firstInstall = !fsi.isFile(`${root}/.ai/manifest`);
+  const hidden = await hiddenHooks(ctx, adapterNames, { sessionHook: f.sessionHook, records: priorHooks, connect: firstInstall });
+  const connected = applyHooks(root, planHooks(root, adapterNames, { sessionHook: f.sessionHook, records: priorHooks, hidden }));
   const hooks = mergeRecords(priorHooks, connected);
+  // The files are placed: `.ai/scripts` is the code the person would run.
+  const way = hooksStepAt(root, link, fallbackVersion(ctx));
   for (const o of connected) {
     const line = hookLine(o);
     if (line === undefined) continue;
     say(line);
-    const note = hookNote(o);
+    const note = hookNote(o, { step: !firstInstall, way });
     if (note !== undefined && note !== "") say(`  ${note}`);
     if (o.action === "install" || o.action === "replace") t.created++;
     else t.kept++;
@@ -596,6 +615,8 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
 
   // 8c. the after-edit check hook, offered where it stays unconnected: a file Jig could not edit, or a hook the person removed
   for (const a of adapters) {
+    // Where git hides the file, the line above already names the command that connects it.
+    if (connected.some((o) => o.action === "keep-ignored" && o.entry.runtime === a.name)) continue;
     const hint = a.checkHookHint(root).text.replace(/\n+$/, "");
     if (hint !== "") {
       say("");

@@ -10,7 +10,7 @@ paths:
   - scripts/jig-check-hook
   - "next/ts/src/core/editcheck/**"
 summary: Why the runtime's after-edit hook runs the project's own fast checks of the edited file and reports a finding to the agent in the same turn (status 2), and what it never does.
-reviewed_at: 2026-12-17
+reviewed_at: 2027-01-01
 ---
 # ADR: A check on every edit reports to the agent in the same turn
 
@@ -138,3 +138,8 @@ this decision builds no machinery for the verdict.
 > The hook runs its checks there when the prefix is `docker exec`, `docker container exec` or `docker compose … exec` and
 > the container answers and sees the checkout, and its placement starts such a prefix for verify's probe; any other prefix
 > stays silent and is never started (adr-20261231-the-edit-hook-checks-in-a-running-container).
+
+> **Amendment (2027-01-01, task JIG-58-hook-in-ignored-settings).** Of the 2026-12-21 amendment: where the repository's
+> `.gitignore` hides the runtime's file, `jig upgrade` does not connect this hook and no removal is remembered; the first
+> `jig init` and `jig init --hooks` connect it, in one copy of the project
+> (adr-20261221-jig-connects-its-hooks-into-the-runtime-config, amendment of the same date).

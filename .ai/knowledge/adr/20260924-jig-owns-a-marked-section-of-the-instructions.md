@@ -8,7 +8,7 @@ domains:
 paths:
   - templates/AGENTS.md
 summary: Why jig upgrade may replace a marked section inside the project-owned AGENTS.md, and how that narrows ADR-0024.
-reviewed_at: 2026-12-31
+reviewed_at: 2027-01-01
 ---
 # ADR-20260924: Jig owns a marked section of the project's instructions
 
@@ -196,3 +196,8 @@ whether a human agreed to its being there; inside these markers, the author is J
 > stale record while the section equals that template (`already-placed`). The installed `.ai/templates/AGENTS.md` is not
 > compared: in copy mode it lags a newer source, and a section equal only to it would be reported current and then kept as
 > edited. A section with no record stays `unmarked`.
+
+> **Amendment (2027-01-01, task JIG-58-hook-in-ignored-settings).** Of the 2026-12-21 amendment: for a hook in a file the
+> repository's `.gitignore` hides, `jig upgrade` is no consent and writes nothing, and there is no header record; consent is
+> the first `jig init`, `jig init --hooks` or `--session-hook`
+> (adr-20261221-jig-connects-its-hooks-into-the-runtime-config, amendment of the same date).
