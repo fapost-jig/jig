@@ -207,11 +207,30 @@ function dirtyOnlySpec(ctx: JigCtx, tracked: readonly string[]): string {
   return id;
 }
 
-/** `_task_refuse_dirty_tree <branch> <id>`: a tracked change refuses the start, naming the way out. */
-async function refuseDirty(ctx: JigCtx, branch: string, id: string): Promise<void> {
+/** What a take of an existing branch (`--on-branch`) changes in the words of a refusal: its command, and whether HEAD is on it. */
+interface Take {
+  branch: string;
+  base: string;
+  onIt: boolean;
+}
+
+/** The command that starts <id> in a worktree of its own; a take keeps its flags, or it would cut a new branch. */
+function worktreeRoad(id: string, take: Take | undefined): string {
+  const flags = take === undefined ? "" : ` --on-branch ${take.branch}${take.base === "" ? "" : ` --base ${take.base}`}`;
+  return `\`jig task start ${id}${flags} --worktree\``;
+}
+
+/**
+ * `_task_refuse_dirty_tree <branch> <id>`: a tracked change refuses the start, naming the way out. A take never advises a
+ * commit: the branch's tip would become the fork point, and a round's fixes committed before it are outside the task's change.
+ */
+async function refuseDirty(ctx: JigCtx, branch: string, id: string, take?: Take): Promise<void> {
   const tracked = await trackedChanges(ctx);
   if (tracked.length === 0) return;
-  const fork = cfgBool(ctx, "git.branch_per_task", true) ? `, or start it in its own worktree: \`jig task start ${id} --worktree\`` : "";
+  const aside = `do not commit them: what is committed before the take is outside the task's change, and review does not read it. Set them aside with \`git stash push -m ${id}\`, run this command again, then take back with \`git stash pop stash@{n}\` the entry that \`git stash list\` shows named ${id} (every worktree shares that list)`;
+  // On the branch itself the changes are the round's, whatever else they look like, and a worktree is refused there.
+  if (take?.onIt === true) throw die(`task start: uncommitted changes on ${take.branch}; if they are this round's fixes, ${aside}`);
+  const fork = cfgBool(ctx, "git.branch_per_task", true) ? `, or start it in its own worktree: ${worktreeRoad(id, take)}` : "";
   const spec = dirtyOnlySpec(ctx, tracked);
   if (spec !== "") throw die(`task start: uncommitted changes under .ai/specs/${spec}/; ship it first: \`jig spec ship ${spec}\`${fork}`);
   const candidates = await candidatesForBranch(ctx, branch);
@@ -219,17 +238,18 @@ async function refuseDirty(ctx: JigCtx, branch: string, id: string): Promise<voi
     const owner = candidates[0] as string;
     throw die(`task start: uncommitted changes in the working tree, likely from task ${owner}; run \`jig task pause ${owner} --stash\` first${fork}`);
   }
+  if (take !== undefined) throw die(`task start: uncommitted changes in the working tree; if they are this round's fixes, ${aside}; if they are other work, pause the task that owns them with --stash${fork}`);
   throw die(`task start: uncommitted changes in the working tree; commit them, or pause the task that owns them with --stash${fork}`);
 }
 
 /** `_task_refuse_busy_checkout <id>`: another started task holds HEAD here: what is known of it, and the ways out (fapost-jig/jig#1054). */
-async function refuseBusy(ctx: JigCtx, id: string): Promise<void> {
+async function refuseBusy(ctx: JigCtx, id: string, take?: Take): Promise<void> {
   const occ = await checkoutHolders(ctx, id);
   const first = occ[0];
   if (first === undefined) return;
   const more = occ.length > 1 ? ` (and ${occ.length - 1} more)` : "";
   throw die(
-    `task start: this checkout is in use: ${first.why}${more}; ${await holderWords(ctx, first.name)}; start ${id} in its own worktree: \`jig task start ${id} --worktree\`, or wait until that work has finished`,
+    `task start: this checkout is in use: ${first.why}${more}; ${await holderWords(ctx, first.name)}; start ${id} in its own worktree: ${worktreeRoad(id, take)}, or wait until that work has finished`,
   );
 }
 
@@ -508,10 +528,10 @@ async function undoTake(ctx: JigCtx, id: string, branch: string, taken: Taken, e
 }
 
 /** A take that moves HEAD, or the files here, is refused while `jig verify` runs here, with or without a branch per task. */
-function refuseVerifyingTake(ctx: JigCtx, id: string, branch: string): void {
+function refuseVerifyingTake(ctx: JigCtx, id: string, take: Take): void {
   if (!verifyHere(ctx)) return;
-  const own = cfgBool(ctx, "git.branch_per_task", true) ? `start ${id} in its own worktree: \`jig task start ${id} --on-branch ${branch} --worktree\`, or ` : "";
-  throw die(`task start: \`jig verify\` is running in this checkout, and taking ${branch} would change the files under it; ${own}wait until it ends`);
+  const own = !take.onIt && cfgBool(ctx, "git.branch_per_task", true) ? `start ${id} in its own worktree: ${worktreeRoad(id, take)}, or ` : "";
+  throw die(`task start: \`jig verify\` is running in this checkout, and taking ${take.branch} would change the files under it; ${own}wait until it ends`);
 }
 
 /**
@@ -578,9 +598,10 @@ async function adoptBranch(ctx: JigCtx, id: string, branch: string, baseArg: str
     if (owner === undefined) throw die(`task start: cannot resolve the workspace of ${id}`);
     if (dirLinkKind(tmpdir(ctx)) === "none") throw die(`task start: ${worktree ? "--worktree" : `taking ${branch}, which ${elsewhere} has checked out,`} needs a directory link, and neither a symlink nor a junction can be made here`);
   } else if (moves || onIt) {
-    await refuseDirty(ctx, head.branch || "detached", id);
-    if (moves) await refuseBusy(ctx, id);
-    if (moves || behind) refuseVerifyingTake(ctx, id, branch);
+    const take = { branch, base: baseArg, onIt };
+    await refuseDirty(ctx, head.branch || "detached", id, take);
+    if (moves) await refuseBusy(ctx, id, take);
+    if (moves || behind) refuseVerifyingTake(ctx, id, take);
   }
 
   const taken: Taken = { made: "", worktree: "", link: "", from: undefined };
