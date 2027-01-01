@@ -71,12 +71,13 @@ import {
   shortSha,
   stageTracked,
   stillOn,
+  unstage,
   unverifiedNotice,
 } from "./shipsteps.ts";
 import type { Out } from "./shipsteps.ts";
 import { routeEvidenceGate, routeEvidenceMissing } from "./signoff.ts";
 import { taskUsage } from "./usage.ts";
-import { guard, landState, rewriteState, stateSet, stateText, warn } from "./write.ts";
+import { guard, landState, rewriteState, stateSet, warn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 const WHO = "task ship";
@@ -703,7 +704,7 @@ export class Shipment {
     if (pr.kind === "unasked" && level !== "push") throw die(`task ship: the forge could not say which pull request ${branch} is on, so nothing was committed. Run again when it answers.`);
     if (pr.kind !== "open" || (pr.base === taskBase(ctx, id) && (into === "" || into === pr.base))) return false;
     const day = today(ctx.clock);
-    landState(ctx, id, stateSet(stateSet(stateText(ctx, id), "base_branch", pr.base, day), "pr_into", pr.base, day), this.err);
+    landState(ctx, id, (t) => stateSet(stateSet(t, "base_branch", pr.base, day), "pr_into", pr.base, day), this.err, WHO);
     this.out(`task ship: the pull request of ${branch} goes into ${pr.base}, not ${into || base || "the base branch"}; recorded\n`);
     return true;
   }
@@ -892,7 +893,7 @@ export class Shipment {
     unverifiedNotice(ctx, this.out);
     this.out(`task ship: git level ${f.level} (${f.key})\n`);
 
-    await stageTracked(ctx, WHO, inputs, this.out, this.err);
+    const stagedHere = await stageTracked(ctx, WHO, inputs, this.out, this.err);
     await checkStaged(ctx, WHO);
     if (f.level === "merge" && !draft && !this.a.partial) {
       const left = await leftOut(ctx, [m.messageFile, ...inputs]);
@@ -902,8 +903,17 @@ export class Shipment {
         );
       }
     }
-    // After the last refusal, so a refused ship leaves the ledger and the receipt as they were.
-    if (!draft) await deferMinor(ctx, id, this.out, this.err);
+    // After the last refusal, so a refused ship leaves the ledger and the receipt as they were. The deferral refuses too (a
+    // finding recorded since the gates, a busy task): then the index goes back, or the next run would commit it without the fix.
+    if (!draft) {
+      try {
+        await deferMinor(ctx, id, this.out, this.err);
+      } catch (e) {
+        const left = stagedHere ? await unstage(ctx, this.err) : "";
+        if (left !== "" && e instanceof JigError) throw new JigError(e.code, `${e.message}${left}`);
+        throw e;
+      }
+    }
     await shipCommit(ctx, WHO, m.messageFile, inputs, this.out, this.err);
     this.trail.committed = true;
     this.trail.level = f.level;

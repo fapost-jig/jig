@@ -10,6 +10,8 @@ export interface Ctx {
   readonly exec: ExecFn;
   readonly clock: Clock;
   readonly env: Env;
+  /** A seam for tests: how long a write of a task's file waits for another's lock (storage/taskchange.ts); 2000 ms when absent. */
+  readonly lockWaitMs?: number | undefined;
 }
 
 /** Where a command's text goes; the core writes through it and never to the process. */

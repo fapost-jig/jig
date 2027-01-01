@@ -26,6 +26,7 @@ import { parkedRead } from "../staging/parked.ts";
 import { pageFlushLater } from "../status/dirty.ts";
 import { cfg } from "../storage/config.ts";
 import { validTaskId } from "../storage/state-read.ts";
+import { warnTo } from "../storage/taskchange.ts";
 import { appendTaskFile } from "../storage/tasks.ts";
 import { isFile, readAutopilotJournal } from "../storage/taskfiles.ts";
 import { paths } from "../os/paths.ts";
@@ -66,16 +67,16 @@ function oneLine(v: string): boolean {
 let stateWriter: typeof import("../storage/state.ts") | undefined;
 
 /** `_task_rewrite_state <dir> <key> <value>`: one key, one write. */
-function setKey(ctx: JigCtx, id: string, key: TaskStateKey, value: string): void {
-  (stateWriter as typeof import("../storage/state.ts")).writeTaskState(ctx, id, { [key]: value });
+function setKey(io: Output, ctx: JigCtx, id: string, key: TaskStateKey, value: string): void {
+  (stateWriter as typeof import("../storage/state.ts")).writeTaskState(ctx, id, { [key]: value }, warnTo(io.err));
 }
 
 /** `_task_state_drop_key <dir> <key>`. */
-function dropKey(ctx: JigCtx, id: string, key: TaskStateKey): void {
-  (stateWriter as typeof import("../storage/state.ts")).dropTaskStateKeys(ctx, id, [key]);
+function dropKey(io: Output, ctx: JigCtx, id: string, key: TaskStateKey): void {
+  (stateWriter as typeof import("../storage/state.ts")).dropTaskStateKeys(ctx, id, [key], warnTo(io.err));
 }
 
-/** `_task_autopilot_log <id> <event> <text>`: one journal line, appended through a temporary and a rename. */
+/** `_task_autopilot_log <id> <event> <text>`: one line appended to the run's journal. */
 function log(ctx: JigCtx, id: string, event: string, text: string): void {
   appendTaskFile(ctx, id, "autopilot", `${nowUtc(ctx.clock)}\t${event}\t${text}\n`);
 }
@@ -244,11 +245,11 @@ async function start(ctx: JigCtx, id: string, args: readonly string[], io: Outpu
     }
   }
   for (const w of hotfixWarn) io.err(`${w}\n`);
-  setKey(ctx, id, "autopilot", "on");
-  setKey(ctx, id, "autopilot_repairs", "0");
-  setKey(ctx, id, "autopilot_mode", mode);
+  setKey(io, ctx, id, "autopilot", "on");
+  setKey(io, ctx, id, "autopilot_repairs", "0");
+  setKey(io, ctx, id, "autopilot_mode", mode);
   if (phase !== "") {
-    setKey(ctx, id, "autopilot_phase", phase);
+    setKey(io, ctx, id, "autopilot_phase", phase);
     log(ctx, id, "start", `${mode} phase ${phase}`);
   } else {
     log(ctx, id, "start", mode);
@@ -283,17 +284,7 @@ async function stage(ctx: JigCtx, id: string, args: readonly string[], io: Outpu
   if (taken.kind === "refused") throw die(taken.message);
   if (taken.kind === "taken") {
     for (const line of taken.said) io.err(`${line}\n`);
-    io.out(
-      await honourPauseRequest(
-        ctx,
-        id,
-        name,
-        taken,
-        (key, value) => setKey(ctx, id, key, value),
-        (text) => log(ctx, id, "pause", text),
-        io.err,
-      ),
-    );
+    io.out(await honourPauseRequest(ctx, id, name, taken, (text) => log(ctx, id, "pause", text), io.err));
     pageFlushLater();
     return 4;
   }
@@ -311,7 +302,7 @@ async function repair(ctx: JigCtx, id: string, args: readonly string[], io: Outp
   // Jig's own record of the repair, and what it shows of the run going in circles (stuck.ts): advice, never a stop here.
   const circles = await noteRepair(ctx, id, reason, count + 1);
   if (count < 2) {
-    setKey(ctx, id, "autopilot_repairs", String(count + 1));
+    setKey(io, ctx, id, "autopilot_repairs", String(count + 1));
     log(ctx, id, "repair", reason);
     let said = `repair ${count + 1}/2\n`;
     for (const w of circles) said += `stuck: ${w}\n`;
@@ -321,7 +312,7 @@ async function repair(ctx: JigCtx, id: string, args: readonly string[], io: Outp
   }
   // The 3rd attempt does not count: the run stops instead.
   const text = `repair limit reached (2): ${reason}${circles.length > 0 ? `; going in circles: ${circles[0] as string}` : ""}`;
-  setKey(ctx, id, "autopilot", "stopped");
+  setKey(io, ctx, id, "autopilot", "stopped");
   log(ctx, id, "stop", text);
   notifyAutopilot(ctx, id, "stop", text);
   await captureStage(ctx, id, "stop", (t) => io.err(t));
@@ -334,7 +325,7 @@ async function stop(ctx: JigCtx, id: string, args: readonly string[], io: Output
   const reason = reasonArg(args, "stop");
   await guard(ctx, id, "task autopilot stop");
   if (stateGet(ctx, id, "autopilot") !== "on") throw die(`task autopilot stop: no active autopilot run: ${id}; run: jig task autopilot ${id} start`);
-  setKey(ctx, id, "autopilot", "stopped");
+  setKey(io, ctx, id, "autopilot", "stopped");
   log(ctx, id, "stop", reason);
   notifyAutopilot(ctx, id, "stop", reason);
   await captureStage(ctx, id, "stop", (t) => io.err(t));
@@ -377,7 +368,7 @@ async function answer(ctx: JigCtx, id: string, args: readonly string[], io: Outp
   const refusal = resumeRefusal(ctx, id, a.by, "answer");
   if (refusal !== "") throw die(refusal);
   log(ctx, id, "answer", modeOf(ctx, id) === "unattended" ? `human: ${text}` : text);
-  setKey(ctx, id, "autopilot_answered", nowUtc(ctx.clock));
+  setKey(io, ctx, id, "autopilot_answered", nowUtc(ctx.clock));
   io.out(`autopilot: answered; a session with a free slot resumes it with jig task autopilot ${id} resume (jig queue next lists it under resume first)\n`);
   return 0;
 }
@@ -417,14 +408,14 @@ async function resume(ctx: JigCtx, id: string, args: readonly string[], io: Outp
     if (refusal !== "") throw die(refusal);
   }
   if (modeOf(ctx, id) === "unattended") {
-    setKey(ctx, id, "autopilot", "on");
+    setKey(io, ctx, id, "autopilot", "on");
     log(ctx, id, "resume", recorded ? text : `human: ${text}`);
   } else {
-    setKey(ctx, id, "autopilot", "on");
-    setKey(ctx, id, "autopilot_repairs", "0");
+    setKey(io, ctx, id, "autopilot", "on");
+    setKey(io, ctx, id, "autopilot_repairs", "0");
     log(ctx, id, "resume", text);
   }
-  dropKey(ctx, id, "autopilot_answered");
+  dropKey(io, ctx, id, "autopilot_answered");
   io.out("autopilot: on\n");
   return 0;
 }
@@ -437,9 +428,9 @@ async function handover(ctx: JigCtx, id: string, args: readonly string[], io: Ou
   if (a.by !== "human") throw die("task autopilot handover: --by human is required: only a person takes a run over, never the agent that ran it");
   const text = checkAnswer(a.answer, "handover", `the person's words, what they take on and why: jig task autopilot ${id} handover --by human --answer <text>`);
   const now = nowUtc(ctx.clock);
-  setKey(ctx, id, "autopilot", "done");
-  setKey(ctx, id, "autopilot_handover", now);
-  dropKey(ctx, id, "autopilot_answered");
+  setKey(io, ctx, id, "autopilot", "done");
+  setKey(io, ctx, id, "autopilot_handover", now);
+  dropKey(io, ctx, id, "autopilot_answered");
   log(ctx, id, "handover", `human: ${text}`);
   notifyAutopilot(ctx, id, "handover", `taken over by a person: ${text}`);
   await captureStage(ctx, id, "handover", (t) => io.err(t));
@@ -467,7 +458,7 @@ async function end(ctx: JigCtx, id: string, args: readonly string[], io: Output)
   if (modeOf(ctx, id) === "unattended" && stateGet(ctx, id, "knowledge_consolidated") !== "true") {
     throw die(`task autopilot end: ${id}'s unattended run ends after consolidation (knowledge_consolidated true); a run whose repairs ran out stays stopped and ships a draft`);
   }
-  setKey(ctx, id, "autopilot", "done");
+  setKey(io, ctx, id, "autopilot", "done");
   log(ctx, id, "end", reason);
   notifyAutopilot(ctx, id, "end", reason);
   await captureStage(ctx, id, "end", (t) => io.err(t));

@@ -19,7 +19,7 @@ import {
   removeDir,
   removeForce,
   removeTree,
-  rename,
+  renameHeld,
   writeFile,
 } from "../os/files.ts";
 
@@ -89,9 +89,9 @@ export function removeAll(p: string): void {
   removeTree(p);
 }
 
-/** `mv <from> <to>`; throws when it cannot. */
+/** `mv <from> <to>` (a workspace to the trash, a cache into place), retried on Windows; throws when it cannot. */
 export function move(from: string, to: string): void {
-  rename(from, to);
+  renameHeld(from, to);
 }
 
 /** The names of the entries of `dir` (none when it cannot be read). */
@@ -157,11 +157,4 @@ export function stateWithKey(text: string, key: string, value: string, day: stri
   }
   if (!done) out.push(`${key}: ${value}`);
   return out.map((l) => `${l}\n`).join("");
-}
-
-/** Replace a state file through `<file>.tmp.<pid>` beside it, as `_task_archive` moves its build into place. */
-export function replaceState(file: string, text: string, pid: number): void {
-  const tmp = `${file}.tmp.${pid}`;
-  writeFile(tmp, text);
-  rename(tmp, file);
 }

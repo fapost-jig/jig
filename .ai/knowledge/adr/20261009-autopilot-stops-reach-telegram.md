@@ -89,3 +89,7 @@ secret — a Telegram bot token is a bot anyone can use once it leaks.
 > **Amendment (2026-11-08).** A fifth event is sent: `handover`, when a person takes a stopped run
 > over, marked `👤` and quoting their words, so a handover nobody asked for is seen as it happens
 > (adr-20261108-a-person-takes-over-a-stopped-run).
+
+> **Amendment (2027-01-01).** The journal is appended to, no longer copied and moved into place
+> (adr-20270101-a-task-file-is-changed-under-an-operating-system-lock). A send's outcome stays in `notify`, beside the
+> journal: the journal is the run's events.

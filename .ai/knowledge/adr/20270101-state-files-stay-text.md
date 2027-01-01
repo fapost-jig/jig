@@ -39,3 +39,7 @@ Measured 2027-01-01 on macOS, 104 tasks, three runs each, on a busy machine:
 
 - Parallel writers of one task can still lose a write until the writers are guarded, so reviewers keep recording one after the other.
 - **What reopens this:** state reads pass a quarter of `jig status` in a real clone; writes are still lost after the writers are guarded; or a feature needs a query across tasks that `jig.db` cannot serve. Moving a file 0.51.2 reads also needs the owner to end the rollback promise first.
+
+> **Amendment (2027-01-01).** The writers are guarded
+> (adr-20270101-a-task-file-is-changed-under-an-operating-system-lock). The files stay text; `.write.lock` is an empty
+> file the system locks, not a store.

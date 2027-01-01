@@ -65,6 +65,17 @@ export function isReadableFile(p: string): boolean {
   }
 }
 
+/** True when `p` is there and this user may not write it. A missing file, or a failure that says nothing about rights, is false. */
+export function writeDenied(p: string): boolean {
+  try {
+    fs.accessSync(toOs(p), fs.constants.W_OK);
+    return false;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "EACCES" || code === "EPERM" || code === "EROFS";
+  }
+}
+
 /** `[ -f p ] && [ -x p ]`. */
 export function isExecutableFile(p: string): boolean {
   try {
@@ -329,6 +340,12 @@ export function rename(from: string, to: string): void {
   fs.renameSync(toOs(from), toOs(to));
 }
 
+/** `rename` of a file or a directory another process may hold open for a moment, with the Windows retry of `renameRetrying`. */
+export function renameHeld(from: string, to: string): void {
+  if (isDir(from)) moved();
+  renameRetrying(from, to);
+}
+
 // --- rename that survives a held-open file (Windows) ---------------------------
 
 /** Errors a Windows rename gives while another process (an indexer, a scanner) holds the file for a moment. */
@@ -375,9 +392,10 @@ export function renameRetrying(from: string, to: string): void {
  * Replace `file` with `text` through the temporary `tmp` (beside it) and a rename; on failure the temporary is
  * removed and the error thrown. `tmp` is chosen by the caller: records and files keep their own temporary names.
  */
-export function replaceFile(file: string, text: string | Uint8Array, tmp: string): void {
+export function replaceFile(file: string, text: string | Uint8Array, tmp: string, beforeRename?: () => void): void {
   try {
     fs.writeFileSync(toOs(tmp), text);
+    beforeRename?.();
     renameWithRetry(toOs(tmp), toOs(file), { rename: fs.renameSync, platform: hostPlatform(), sleep: sleepMs });
   } catch (e) {
     try {

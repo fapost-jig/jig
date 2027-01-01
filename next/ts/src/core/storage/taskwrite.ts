@@ -3,7 +3,6 @@
 // file put in place through a temporary beside it. The storage facade over core/os/files.ts for core/task/.
 
 import * as os from "../os/files.ts";
-import { hostPlatform } from "../os/paths.ts";
 
 export { exists, isDir, isFile, isReadableFile, isSymlink, physicalDir, readBytes, readText } from "../os/files.ts";
 
@@ -49,11 +48,6 @@ export function removeQuietly(p: string): void {
 /** Write a whole file in place (a temporary a later rename moves); throws what the write throws. */
 export function writeWhole(file: string, data: string | Uint8Array): void {
   os.writeFile(file, data);
-}
-
-/** `mv <tmp> <file>`, retried on Windows while another process holds the file; throws when it cannot. */
-export function moveInto(tmp: string, file: string): void {
-  os.renameWithRetry(tmp, file, { rename: os.rename, platform: hostPlatform(), sleep: os.sleepMs });
 }
 
 // --- `task merge` and `task start --worktree` ------------------------------------------------------------------------

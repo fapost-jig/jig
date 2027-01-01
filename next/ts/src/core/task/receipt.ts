@@ -29,6 +29,8 @@ import { taskBase } from "./current.ts";
 import { designHash } from "./show.ts";
 import { taskUsage } from "./usage.ts";
 import { workspaceRoot } from "./workspace.ts";
+import { changeTask, warnTo } from "../storage/taskchange.ts";
+import type { TaskEntry } from "../storage/taskchange.ts";
 import { awkRecords, recordChanged } from "./written.ts";
 
 /** What the review must not count as the task's change: consolidation writes these after the review (ADR-0030). */
@@ -398,20 +400,18 @@ export async function receiptCurrent(ctx: JigCtx, id: string): Promise<boolean> 
 }
 
 /**
- * Pin the receipt's `findings:` to the ledger as it is now, leaving every other line as it was. Only for a dismissal of
- * a P2 or P3 written while the receipt was current: such a finding blocks nothing, and the agent may dismiss it on its
- * own, so the review that signed the receipt still stands (adr-20261207-review-findings-are-decided-in-the-task).
+ * Pin the receipt's `findings:` to `hash`, the ledger's as it is written in the same entry, leaving every other line as it
+ * was. Only for a dismissal or deferral of a P2 or P3 written while the receipt was current: such a finding blocks nothing,
+ * and the agent may dismiss it on its own, so the review that signed the receipt still stands
+ * (adr-20261207-review-findings-are-decided-in-the-task).
  */
-export async function receiptRepinFindings(ctx: JigCtx, id: string, err: (t: string) => void): Promise<void> {
-  const file = receiptFile(ctx, id);
-  const t = readText(file);
+export function receiptRepinFindings(e: TaskEntry, hash: string): void {
+  const t = e.read("receipt");
   if (t === undefined) return;
-  const hash = await findingsHash(ctx, id);
   const body = awkRecords(t)
     .map((l) => (/^findings:/.test(l) ? `findings: ${hash}` : l))
     .join("\n");
-  replaceTaskFile(file, `${body}\n`);
-  recordChanged(ctx, err);
+  e.put("receipt", `${body}\n`);
 }
 
 /** `_task_receipt_gloss <changed>`: what each reason means, so the task's own work moving reads apart from the knowledge. */
@@ -498,14 +498,24 @@ export async function receiptCheck(ctx: JigCtx, id: string, cheap = false): Prom
   return { line: `receipt: stale (${changed}, reviewed ${receiptGet(ctx, id, "reviewed_at")})\n`, rc: 1 };
 }
 
-/** `task_receipt_write <id> <stage>`: write the receipt, replacing any earlier one, and print it. */
+/** The ledger a re-sign looked at (undefined: the task had none) and what it leaves of it. */
+interface Signed {
+  readonly checked: string | undefined;
+  readonly next: string | undefined;
+}
+
+/**
+ * `task_receipt_write <id> <stage>`: write the receipt, replacing any earlier one, and print it. A re-sign over a fix gives
+ * the ledger it checked: under the task's lock it must still be that one, and the findings it closes and the receipt that
+ * pins them are written together.
+ */
 async function receiptWrite(
   ctx: JigCtx,
   id: string,
   stage: string,
   emit: (b: string | Buffer) => void,
   err: (t: string) => void,
-  opts: { readonly extra?: string; readonly carry?: boolean } = {},
+  opts: { readonly extra?: string; readonly carry?: boolean; readonly over?: Signed } = {},
 ): Promise<void> {
   const extra = opts.extra ?? "";
   const carry = opts.carry === true;
@@ -532,7 +542,8 @@ async function receiptWrite(
   const h = await git(ctx, dir, ["rev-parse", "--verify", "--quiet", "HEAD"]);
   const head = h.code === 0 ? chomp(out(h)) : "";
   const design = await designHash(ctx, id);
-  const findings = await findingsHash(ctx, id);
+  const over = opts.over;
+  const findings = over === undefined || over.next === over.checked ? await findingsHash(ctx, id) : await stdinHash(ctx, over.next ?? "");
   let stages = receiptGet(ctx, id, "stages");
   if (stages === "") stages = receiptGet(ctx, id, "stage");
   const seen = new Set<string>();
@@ -554,7 +565,16 @@ async function receiptWrite(
     `context: ${context}\nmerge_base: ${mergeBase}\nbase_commit: ${baseCommit}\nhead: ${head}\ndesign: ${design}\nfindings: ${findings}\n` + signed;
   body += extra;
   for (const d of docs) body += `context_doc: ${d}\n`;
-  replaceTaskFile(receiptFile(ctx, id), body);
+  if (over === undefined) replaceTaskFile(receiptFile(ctx, id), body);
+  else {
+    changeTask(ctx, id, { refuse: "task receipt", warn: warnTo(err) }, (e) => {
+      if (e.read("findings") !== over.checked) {
+        throw die(`task receipt: the findings of ${id} changed while they were being checked; nothing was closed and the receipt was not signed. Read them (jig task findings ${id}), then run the command again`);
+      }
+      if (over.next !== undefined && over.next !== over.checked) e.put("findings", over.next);
+      e.put("receipt", body);
+    });
+  }
   recordChanged(ctx, err);
   emit(body);
 }
@@ -628,13 +648,14 @@ export function p3FixesRefusal(changed: readonly string[], ledger: string, evide
 }
 
 /** The ledger's text and what made the receipt stale, for a re-sign over a fix: dies when the task has no receipt. */
-async function signAgainInputs(ctx: JigCtx, id: string, flag: string): Promise<{ file: string; ledger: string; changed: string[] }> {
+async function signAgainInputs(ctx: JigCtx, id: string, flag: string): Promise<{ checked: string | undefined; ledger: string; changed: string[] }> {
   await workspaceRoot(ctx, id, "task receipt");
   if (!isFile(receiptFile(ctx, id))) throw die(`task receipt: ${id} has no receipt; ${flag} signs again a review that happened`);
   const file = paths.join(workspaceDir(ctx, id), "findings");
-  const ledger = readText(file) ?? "";
+  // Read before the first check: what is signed is this ledger and no later one.
+  const checked = isFile(file) ? (readText(file) ?? "") : undefined;
   const changed = (await receiptChanged(ctx, id)).split(", ").filter((c) => c !== "");
-  return { file, ledger, changed };
+  return { checked, ledger: checked ?? "", changed };
 }
 
 /**
@@ -643,14 +664,14 @@ async function signAgainInputs(ctx: JigCtx, id: string, flag: string): Promise<{
  * `--fixes pull-request` signs again over the small fixes asked for on the pull request, and changes no ledger line.
  */
 async function receiptFixes(ctx: JigCtx, id: string, list: string, evidence: string, emit: (b: string | Buffer) => void, err: (t: string) => void): Promise<void> {
-  const { file, ledger, changed } = await signAgainInputs(ctx, id, "--fixes");
+  const { checked, ledger, changed } = await signAgainInputs(ctx, id, "--fixes");
   const ids = list.split(",").map((f) => f.trim());
   const prUrl = stateGet(ctx, id, "pr_url");
   const refusal = fixesRefusal(changed, ledger, ids, evidence, prUrl);
   if (refusal !== "") throw die(refusal);
   const stage = receiptGet(ctx, id, "stage");
   if (ids.includes(PULL_REQUEST)) {
-    await receiptWrite(ctx, id, stage, emit, err, { extra: `fixes: ${PULL_REQUEST}\npull_request: ${prUrl}\nevidence: ${evidence}\n`, carry: true });
+    await receiptWrite(ctx, id, stage, emit, err, { extra: `fixes: ${PULL_REQUEST}\npull_request: ${prUrl}\nevidence: ${evidence}\n`, carry: true, over: { checked, next: checked } });
     return;
   }
   const day = today(ctx.clock);
@@ -663,9 +684,7 @@ async function receiptFixes(ctx: JigCtx, id: string, list: string, evidence: str
     f[6] = `evidence: ${evidence}`;
     return `${f.join("\t")}\n`;
   });
-  replaceTaskFile(file, rewritten.join(""));
-  recordChanged(ctx, err);
-  await receiptWrite(ctx, id, stage, emit, err, { extra: `fixes: ${ids.join(",")}\nevidence: ${evidence}\n`, carry: true });
+  await receiptWrite(ctx, id, stage, emit, err, { extra: `fixes: ${ids.join(",")}\nevidence: ${evidence}\n`, carry: true, over: { checked, next: rewritten.join("") } });
 }
 
 /**
@@ -673,11 +692,11 @@ async function receiptFixes(ctx: JigCtx, id: string, list: string, evidence: str
  * its report, on the evidence of the task's own checks. It changes no ledger line.
  */
 async function receiptP3Fixes(ctx: JigCtx, id: string, evidence: string, emit: (b: string | Buffer) => void, err: (t: string) => void): Promise<void> {
-  const { ledger, changed } = await signAgainInputs(ctx, id, "--evidence");
+  const { checked, ledger, changed } = await signAgainInputs(ctx, id, "--evidence");
   const refusal = p3FixesRefusal(changed, ledger, evidence);
   if (refusal !== "") throw die(refusal);
   const stage = receiptGet(ctx, id, "stage");
-  await receiptWrite(ctx, id, stage, emit, err, { extra: `fixes: P3 named in the review\nevidence: ${evidence}\n`, carry: true });
+  await receiptWrite(ctx, id, stage, emit, err, { extra: `fixes: P3 named in the review\nevidence: ${evidence}\n`, carry: true, over: { checked, next: checked } });
 }
 
 /** `_task_since_review_full`: the full verdict, on stdout for a report and on stderr for paths. */

@@ -4,8 +4,9 @@
 //
 // Pause is a field, not a status (ADR-0012): `paused`, `paused_at`, `paused_reason` and, with `--stash`, `paused_stash`
 // — the SHA of the stash this checkout's changes went into. Both writes are checked against a revision, the caller's
-// (`--revision`) or the one read before the task is: the new state is built beside the old one, the revision claimed,
-// and only then are the pause request taken out of the queue, the stash made or applied and the state moved into place.
+// (`--revision`) or the one read before the task is: the revision is claimed, and only then are the pause request taken
+// out of the queue, the stash made or applied and the state written, over the state as it is by then (a pause or a resume
+// made meanwhile stays).
 
 import { placeLine, placeOf, returnHint } from "../checkout/task.ts";
 import type { Place } from "../checkout/task.ts";
@@ -17,21 +18,20 @@ import { trimStart } from "../storage/flat.ts";
 import { git, text } from "../exec.ts";
 import { baseRef, currentBranch, touchedFiles } from "../git/read.ts";
 import { daysSince } from "../housekeeping/housekeeping.ts";
-import { queueWrite } from "../queue/change.ts";
 import { parkedRead } from "../staging/parked.ts";
 import type { Parked } from "../staging/parked.ts";
 import { sortBytes } from "../storage/bytes.ts";
 import { revisionRead } from "../storage/revision.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { appendTaskFile } from "../storage/tasks.ts";
-import { isFile, moveInto, removeQuietly, writeWhole } from "../storage/taskwrite.ts";
+import { isFile, removeQuietly, writeWhole } from "../storage/taskwrite.ts";
 import { pageFlushLater } from "../status/dirty.ts";
 import { taskBase } from "./current.ts";
 import { pausedCheckout } from "./pause-checkout.ts";
-import { honourPauseRequest, takePauseRequest } from "./pause-request.ts";
+import { honourPauseRequest, takePauseRequest, putRequestBack } from "./pause-request.ts";
 import { stateGet, usageError } from "./read.ts";
 import { taskUsage } from "./usage.ts";
-import { claimOrRefuse, guard, recordChanged, rewriteState, stateOf, stateSet, stateText, stateWithout, validRevision, warn } from "./write.ts";
+import { claimOrRefuse, guard, rewriteState, stateOf, stateSet, stateText, stateWithout, validRevision, landState, valueIn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 /** What a pause or a resume prints on stdout, and its exit status. */
@@ -78,37 +78,17 @@ function revisionArg(verb: string, rev: string | undefined): void {
   if (!validRevision(rev)) throw new JigError("usage", `${verb}: --revision is not a revision: ${rev}`);
 }
 
-/** The new state written beside the old one, the revision claimed; a refused claim takes the temporary away. */
-function stageClaimed(ctx: JigCtx, id: string, state: string, who: string, expected: number): string {
+/**
+ * The revision claimed for a pause or a resume, once the state's new text is known to be writable: a refused claim, or a
+ * file that cannot be written, takes no request out of the queue and touches no stash.
+ */
+function claimWritable(ctx: JigCtx, id: string, state: string, who: string, expected: number): void {
   const tmp = `${stateOf(ctx, id)}.tmp.${process.pid}`;
   writeWhole(tmp, state);
   try {
     claimOrRefuse(ctx, who, expected);
-  } catch (e) {
+  } finally {
     removeQuietly(tmp);
-    throw e;
-  }
-  return tmp;
-}
-
-/** `mv "$tmp" "$dir/state"` and `jig_record_changed`. */
-function land(ctx: JigCtx, id: string, tmp: string, err: Say): void {
-  moveInto(tmp, stateOf(ctx, id));
-  recordChanged(ctx, err);
-}
-
-/** `_task_pause_put_request_back`: the request a failed pause took out goes back to the queue, or a warning says it could not. */
-function putRequestBack(ctx: JigCtx, id: string, reason: string, err: Say): void {
-  try {
-    queueWrite(
-      ctx,
-      { sub: "request", target: `task:${id}`, kind: "pause", revision: undefined, priority: "", place: "", anchor: "", on: "", reason },
-      false,
-      () => undefined,
-    );
-    warn(err, `task pause: the pause request of ${id} is back in the queue`);
-  } catch {
-    warn(err, `task pause: the pause request of ${id} could not be put back in the queue; request it again with jig queue request task:${id} pause`);
   }
 }
 
@@ -121,15 +101,8 @@ async function pauseIfRequested(ctx: JigCtx, id: string, stage: string, err: Say
   if (taken.kind === "refused") throw die(taken.message);
   if (taken.kind === "none") return { out: "", rc: 0 };
   for (const line of taken.said) err(`${line}\n`);
-  const out = await honourPauseRequest(
-    ctx,
-    id,
-    stage,
-    taken,
-    (key, value) => rewriteState(ctx, id, "task pause", key, value, err),
-    (line) => appendTaskFile(ctx, id, "autopilot", `${nowUtc(ctx.clock)}\tpause\t${line}\n`),
-    err,
-  );
+  const journal = (line: string): void => appendTaskFile(ctx, id, "autopilot", `${nowUtc(ctx.clock)}\tpause\t${line}\n`);
+  const out = await honourPauseRequest(ctx, id, stage, taken, journal, err);
   pageFlushLater();
   return { out, rc: 4 };
 }
@@ -200,24 +173,17 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say, 
 
   const day = today(ctx.clock);
   // A stash recorded by an earlier pause is not this one's (a Jig up to 1.6.0 left it after the resume that applied it).
-  const fresh = stateWithout(stateText(ctx, id), ["paused_stash"], day);
-  let state = stateSet(stateSet(fresh, "paused", "true", day), "paused_at", day, day);
-  if (reason !== "") state = stateSet(state, "paused_reason", reason, day);
-  const tmp = stageClaimed(ctx, id, state, "task pause", expected);
+  const paused = (state: string, sha: string): string => {
+    let next = stateSet(stateSet(stateWithout(state, ["paused_stash"], day), "paused", "true", day), "paused_at", day, day);
+    if (reason !== "") next = stateSet(next, "paused_reason", reason, day);
+    return sha === "" ? next : stateSet(next, "paused_stash", sha, day);
+  };
+  claimWritable(ctx, id, paused(stateText(ctx, id), ""), "task pause", expected);
 
   // A pause made by hand honours a pending request too: it goes with it, before the stash.
   let took: { at: string; reason: string } | undefined;
-  let taken;
-  try {
-    taken = takePauseRequest(ctx, id, "task pause");
-  } catch (e) {
-    removeQuietly(tmp);
-    throw e;
-  }
-  if (taken.kind === "refused") {
-    removeQuietly(tmp);
-    throw die(taken.message);
-  }
+  const taken = takePauseRequest(ctx, id, "task pause");
+  if (taken.kind === "refused") throw die(taken.message);
   if (taken.kind === "taken") {
     for (const line of taken.said) err(`${line}\n`);
     took = { at: taken.at, reason: taken.reason };
@@ -232,19 +198,32 @@ export async function taskPause(ctx: JigCtx, args: readonly string[], err: Say, 
       const r = await git(ctx, ctx.root, ["stash", "push", "-u", "-m", `jig: ${id}`]);
       err(text(r.stderr));
       if (r.code !== 0) {
-        removeQuietly(tmp);
         if (took !== undefined) putRequestBack(ctx, id, took.reason, err);
         throw die("task pause: git stash push failed");
       }
       const sha = (await gitOut(ctx, ctx.root, ["rev-parse", "stash@{0}"])).replace(/\n+$/, "");
-      writeWhole(tmp, stateSet(state, "paused_stash", sha, today(ctx.clock)));
       stashSha = sha;
       out += `stashed ${count} file(s): ${sha}\n`;
     } else {
       out += "working tree is clean; nothing to stash\n";
     }
   }
-  land(ctx, id, tmp, err);
+  try {
+    landState(
+      ctx,
+      id,
+      (state) => {
+        if (valueIn(state, "paused") !== "true") return paused(state, stashSha);
+        // Paused meanwhile, and that pause stays; only a stash made here would be lost track of.
+        if (stashSha === "") return undefined;
+        throw new JigError("already-paused", `task pause: already paused: ${id}; your changes are in the stash ${stashSha}, take them back with: git stash apply ${stashSha}`);
+      },
+      err,
+    );
+  } catch (e) {
+    if (took !== undefined && !(e instanceof JigError && e.code === "already-paused")) putRequestBack(ctx, id, took.reason, err);
+    throw e;
+  }
   out += `paused ${id}\n${await pausedCheckout(ctx, id, err)}`;
   const request = took === undefined ? "null" : `{"requested_at":${jsonQuote(took.at)},"reason":${jsonStrOrNull(took.reason)}}`;
   return { out, rc: 0, record: `{"stash":${jsonStrOrNull(stashSha)},"request":${request}}` };
@@ -280,8 +259,10 @@ function parkedWords(p: Parked): string {
 /** `_task_resume_from_park`: a parked task, not paused, goes back to work for a fix, in one write under the claim. */
 async function resumeFromPark(ctx: JigCtx, id: string, expected: number, parked: Parked, err: Say): Promise<PauseOut> {
   const day = today(ctx.clock);
-  const state = stateSet(stateSet(stateText(ctx, id), "status", "active", day), "park_resumed_at", nowUtc(ctx.clock), day);
-  land(ctx, id, stageClaimed(ctx, id, state, "task resume", expected), err);
+  const at = nowUtc(ctx.clock);
+  const resumed = (state: string): string => stateSet(stateSet(state, "status", "active", day), "park_resumed_at", at, day);
+  claimWritable(ctx, id, resumed(stateText(ctx, id)), "task resume", expected);
+  landState(ctx, id, resumed, err);
   const place = await placeOf(ctx, id, stateGet(ctx, id, "branch"));
   return {
     out: `resumed ${id} from parked (${parkedWords(parked)}): fix it, jig verify, then jig task ship ${id}\n${placeLine(id, place)}`,
@@ -356,8 +337,9 @@ export async function taskResume(ctx: JigCtx, args: readonly string[], err: Say)
 
   const days = daysSince(stateGet(ctx, id, "paused_at"), ctx.clock.epoch());
   // The stash goes with the pause that made it: git keeps the entry, and no later resume applies it again.
-  const state = stateWithout(stateText(ctx, id), ["paused", "paused_at", "paused_reason", "paused_stash", "paused_stash_applied"], today(ctx.clock));
-  const tmp = stageClaimed(ctx, id, state, "task resume", expected);
+  const day = today(ctx.clock);
+  const resumed = (state: string): string => stateWithout(state, ["paused", "paused_at", "paused_reason", "paused_stash", "paused_stash_applied"], day);
+  claimWritable(ctx, id, resumed(stateText(ctx, id)), "task resume", expected);
 
   let stashLine = "";
   if (applied) {
@@ -368,7 +350,6 @@ export async function taskResume(ctx: JigCtx, args: readonly string[], err: Say)
     if (r.code === 0) {
       stashLine = `stash: applied ${sha} (kept; drop with git stash drop ${sha})`;
     } else {
-      removeQuietly(tmp);
       if ((await unmergedPaths(ctx)) !== "") {
         await rewriteState(ctx, id, "task resume", "paused_stash_applied", sha, err);
         throw new JigError(
@@ -389,7 +370,16 @@ export async function taskResume(ctx: JigCtx, args: readonly string[], err: Say)
       );
     }
   }
-  land(ctx, id, tmp, err);
+  landState(
+    ctx,
+    id,
+    (state) => {
+      if (valueIn(state, "paused_stash") === sha) return resumed(state);
+      const here = sha === "" ? "" : `; the stash ${sha} is applied here`;
+      throw new JigError("stale-revision", `task resume: ${id} was paused again meanwhile, and that pause stays${here}`);
+    },
+    err,
+  );
 
   // What the resume found, read in the task's checkout.
   const n = tree === "" ? undefined : countLines(await gitOut(ctx, tree, ["status", "--porcelain"]));

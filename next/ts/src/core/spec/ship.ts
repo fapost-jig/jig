@@ -39,7 +39,7 @@ import type { SpecOut } from "./out.ts";
 import { SpecExit, bytesOf, textOf } from "./out.ts";
 import { AI_DIR, baseBranch, epicBranch, epicState, specsDir, validId } from "./project.ts";
 import { awkLines, epicLine } from "./roadmap.ts";
-import { cutOwnBranch } from "./start.ts";
+import { cutOwnBranch, refuseBranchTaken } from "./start.ts";
 
 const WHO = "spec ship";
 const LEVELS = ["none", "commit", "push", "pr", "merge"];
@@ -316,12 +316,6 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
       body = r.temps.file("jig-spec-body", Buffer.concat([Buffer.from("Needs a human: major release?\n\n"), rest]));
     }
   }
-  // The epic is never pushed to by a finish: the finish goes on `finish/<id>`, cut from it, the pull request's head.
-  let head = here0;
-  if (here0 !== `finish/${id}`) {
-    head = await cutOwnBranch(ctx, id, WHO, "finish");
-    r.say(`switched to ${head}\n`);
-  }
   let named = msg;
   let titled = title;
   if (issue !== "") {
@@ -337,7 +331,17 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
   // The finishing task's ship is this one on the direct flow: its P2/P3 still open are deferred and every deferred one is
   // named in the commit and the body, as `task ship` does (adr-20261217-only-p0-and-p1-block-a-ship). The task's ledger is
   // the task domain's: the deferral comes in from cli/spec.ts, as the epic's audit does.
-  const lines = here0 !== `finish/${id}` ? await r.deferFinishing(ctx, here0, r.say) : [];
+  // It is asked before finish/<id> is cut, once that name is known to be free, and again on it: a P0 or P1 recorded there
+  // stops the run too (adr-20261216-an-epic-is-finished-only-over-reviewed-work, as amended).
+  const finishBranch = `finish/${id}`;
+  if (here0 !== finishBranch) await refuseBranchTaken(ctx, finishBranch, WHO);
+  const lines = await r.deferFinishing(ctx, here0, r.say, branch);
+  // The epic is never pushed to by a finish: the finish goes on `finish/<id>`, cut from it, the pull request's head.
+  let head = here0;
+  if (here0 !== finishBranch) {
+    head = await cutOwnBranch(ctx, id, WHO, "finish");
+    r.say(`switched to ${head}\n`);
+  }
   if (lines.length > 0) {
     const added = (f: string): Buffer => {
       const of = fileBytes(r.cwd, f);

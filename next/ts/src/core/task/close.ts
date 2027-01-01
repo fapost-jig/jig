@@ -8,7 +8,7 @@
 // pull request from the same branch merged into the base (or the staging branch) after it was opened. On the staging flow
 // the close waits for the task's work to be in the base.
 
-import { today } from "../clock.ts";
+
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
 import { collect } from "../context/findings.ts";
@@ -23,8 +23,8 @@ import { taskBase } from "./current.ts";
 import { stateGet } from "./read.ts";
 import { readTabFields } from "./show.ts";
 import type { Listing } from "./listing.ts";
-import { isBareTriage } from "./signoff.ts";
-import { queuePruneAfter, stateSet, stateText, stateWithout } from "./write.ts";
+import { bareTriage, isBareTriage } from "./signoff.ts";
+import { queuePruneAfter, stateSet, stateWithout, valueIn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 /** The pull request a close records in place of the closed one it found recorded. */
@@ -224,15 +224,14 @@ function stagingRefusalCached(ctx: JigCtx, id: string, baseState: string, listin
  * request a close adopted with where it went, and `status: consolidated`; a task that was abandoned loses its
  * abandoned_at, abandoned_reason and moved_to in the same file.
  */
-export function closeBuild(ctx: JigCtx, id: string, adopt: Adoption | undefined): string {
-  const day = today(ctx.clock);
-  let s = stateText(ctx, id);
-  if (isBareTriage(ctx, id) && stateGet(ctx, id, "knowledge_consolidated") !== "true") s = stateSet(s, "knowledge_consolidated", "true", day);
+export function closeBuild(adopt: Adoption | undefined, state: string, day: string): string {
+  let s = state;
+  if (bareTriage(state) && valueIn(state, "knowledge_consolidated") !== "true") s = stateSet(s, "knowledge_consolidated", "true", day);
   if (adopt !== undefined) {
     s = stateSet(s, "pr_url", adopt.url, day);
     s = stateSet(s, "pr_into", adopt.into, day);
   }
-  const wasAbandoned = stateGet(ctx, id, "status") === "abandoned";
+  const wasAbandoned = valueIn(state, "status") === "abandoned";
   s = stateSet(s, "status", "consolidated", day);
   if (wasAbandoned) s = stateWithout(s, ["abandoned_at", "abandoned_reason", "moved_to"], day);
   return s;

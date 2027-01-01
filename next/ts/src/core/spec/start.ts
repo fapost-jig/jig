@@ -53,13 +53,17 @@ export async function refuseDirty(ctx: JigCtx, cmd: string): Promise<void> {
   }
 }
 
+export async function refuseBranchTaken(ctx: JigCtx, branch: string, cmd: string): Promise<void> {
+  if ((await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).code === 0) {
+    throw die(`${cmd}: ${branch} exists already; switch to it and run again`);
+  }
+}
+
 /** `_spec_cut_own_branch <id> <cmd> [<prefix>]`: a fresh `<prefix>/<id>` (`spec/<id>`) from HEAD; returns its name. */
 export async function cutOwnBranch(ctx: JigCtx, id: string, cmd: string, prefix = "spec"): Promise<string> {
   const branch = `${prefix}/${id}`;
   if (!(await branchNameOk(ctx, branch))) throw die(`${cmd}: git rejects the branch name: ${branch}`);
-  if ((await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `refs/heads/${branch}`])).code === 0) {
-    throw die(`${cmd}: ${branch} exists already; switch to it and run again`);
-  }
+  await refuseBranchTaken(ctx, branch, cmd);
   if ((await git(ctx, ctx.root, ["switch", "--quiet", "-c", branch])).code !== 0) {
     throw die(`${cmd}: could not switch to a new branch ${branch}`);
   }

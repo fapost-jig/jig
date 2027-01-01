@@ -4,6 +4,8 @@
 // On GitHub and GitLab alike (the merge request list, the reviews of staging merge requests), and on the staging flow (each
 // task's staging state, the drift report, a pull request into staging).
 
+import { changeTask } from "../storage/taskchange.ts";
+import { stateValue } from "../storage/flat.ts";
 import type { JigCtx } from "../context.ts";
 import { nowUtc, today } from "../clock.ts";
 import { JigError, die } from "../errors.ts";
@@ -36,14 +38,13 @@ import {
   physicalDir,
   removeAll,
   removeQuiet,
-  replaceState,
   rmdirQuiet,
   stateWithKey,
   writeOk,
 } from "../storage/housekeeping.ts";
 import { queueFile } from "../storage/queue.ts";
 import { cloneRoot, revisionBump } from "../storage/revision.ts";
-import { readStateText, readStateValue, stateFile, taskDir, validTaskId } from "../storage/state-read.ts";
+import { readStateValue, taskDir, validTaskId } from "../storage/state-read.ts";
 import { taskBase } from "../task/current.ts";
 import { workspaceRoot } from "../task/workspace.ts";
 import { busyHolder, realBusyIo } from "../verify/busy.ts";
@@ -179,7 +180,7 @@ async function hkQueuePrune(ctx: JigCtx, dry: boolean, o: HkOut): Promise<void> 
 }
 
 /** `_task_archive <id> <reason>`: the task domain's one writer of `archived`, asked for one task; its refusal, if any. */
-async function archiveTask(ctx: JigCtx, id: string, reason: string): Promise<string> {
+async function archiveTask(ctx: JigCtx, id: string, reason: string, warn: (text: string) => void): Promise<string> {
   try {
     await workspaceRoot(ctx, id, "task archive");
     const status = readStateValue(ctx, id, "status") ?? "";
@@ -187,9 +188,13 @@ async function archiveTask(ctx: JigCtx, id: string, reason: string): Promise<str
     if (status !== "active" && status !== "ready" && status !== "abandoned") return `task archive: task ${id} is ${status}; only an unfinished task is archived`;
     await quietly(async () => {
       const day = today(ctx.clock);
-      let t = readStateText(ctx, id) ?? "";
-      for (const [k, v] of [["archived_from", status], ["archived_reason", reason], ["archived_at", day], ["status", "archived"]] as const) t = stateWithKey(t, k, v, day);
-      replaceState(stateFile(ctx, id), t, ownPid());
+      // The status is asked again of the state as it is written over: a task closed or archived meanwhile is left as it is.
+      changeTask(ctx, id, { warn }, (e) => {
+        let t = e.read("state") ?? "";
+        if (stateValue(t, "status") !== status) throw new Error(`its status changed from ${status} meanwhile`);
+        for (const [k, v] of [["archived_from", status], ["archived_reason", reason], ["archived_at", day], ["status", "archived"]] as const) t = stateWithKey(t, k, v, day);
+        e.put("state", t);
+      });
       revisionBump(ctx.root, ctx.clock);
       if (isFile(queueFile(ctx))) {
         try {
@@ -545,7 +550,7 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
     }
 
     if (action === "archive" && !dry) {
-      let err = await archiveTask(ctx, tid, reason);
+      let err = await archiveTask(ctx, tid, reason, (text) => o.err(`jig: warning: ${text}\n`));
       if ((readStateValue(ctx, tid, "status") ?? "") !== "archived") {
         if (err === "") err = "its state was not written";
         o.err(`housekeeping: ${tid} was not archived: ${err}\n`);

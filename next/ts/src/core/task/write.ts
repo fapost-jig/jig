@@ -4,6 +4,9 @@
 // of the queue (`_task_queue_prune`, which bash runs as a nested `jig queue prune --json`) and the reminder for a live
 // task that is not queued (`_task_not_queued_hint`).
 //
+// A state is changed under the task's lock (storage/taskchange.ts): an edit is given the state as it is then, and reads what
+// it decides on from that text.
+//
 // Every landed write raises the clone's revision and marks the status page, as `jig_record_changed` does right after it.
 
 import { today } from "../clock.ts";
@@ -12,10 +15,11 @@ import { JigError, die } from "../errors.ts";
 import { paths } from "../os/paths.ts";
 import { queuePlace } from "../queue/read.ts";
 import { queuePrune } from "../queue/prune.ts";
-import { lines, trimStart } from "../storage/flat.ts";
+import { lines, stateValue, trimStart } from "../storage/flat.ts";
 import { queueFile, readQueueLines } from "../storage/queue.ts";
 import { revisionBump, revisionClaim, revisionDir } from "../storage/revision.ts";
-import { isFile, moveInto, putFile, readText, removeQuietly, writeWhole } from "../storage/taskwrite.ts";
+import { changeTask, warnTo } from "../storage/taskchange.ts";
+import { isFile, readText } from "../storage/taskwrite.ts";
 import { pageDirty } from "../status/dirty.ts";
 import { workspaceDir } from "./read.ts";
 import { workspaceRoot } from "./workspace.ts";
@@ -69,6 +73,11 @@ export function stateWithout(text: string, keys: readonly string[], day: string)
   return out.map((l) => `${l}\n`).join("");
 }
 
+/** A key of a state's text, "" when it has none. */
+export function valueIn(text: string, key: string): string {
+  return stateValue(text, key) ?? "";
+}
+
 /** The state file of a task, as `task_dir` builds its path. */
 export function stateOf(ctx: Pick<JigCtx, "root">, id: string): string {
   return paths.join(workspaceDir(ctx, id), "state");
@@ -79,11 +88,22 @@ export function stateText(ctx: Pick<JigCtx, "root">, id: string): string {
   return readText(stateOf(ctx, id)) ?? "";
 }
 
-/** `mv "$tmp" "$dir/state"` and `jig_record_changed`: the new state in place, the revision raised, the page marked. */
-export function landState(ctx: JigCtx, id: string, text: string, err: Say): void {
-  const file = stateOf(ctx, id);
-  putFile(file, text, `${file}.tmp.${process.pid}`);
-  recordChanged(ctx, err);
+/** An edit of the state: the state as it is now in, the new one out, undefined to leave it; throws to refuse. */
+export type StateEdit = (text: string) => string | undefined;
+
+/**
+ * The state read again under the task's lock, edited and put in place, then `jig_record_changed`. `refuseAs` names a command
+ * that has done nothing yet (storage/taskchange.ts). False when the edit left the state as it was.
+ */
+export function landState(ctx: JigCtx, id: string, edit: StateEdit, err: Say, refuseAs?: string): boolean {
+  const written = changeTask(ctx, id, { refuse: refuseAs, warn: warnTo(err) }, (e) => {
+    const next = edit(e.read("state") ?? "");
+    if (next === undefined) return false;
+    e.put("state", next);
+    return true;
+  });
+  if (written) recordChanged(ctx, err);
+  return written;
 }
 
 /** `jig_record_changed`: raise the clone's revision and mark the status page; a revision that cannot be raised is a warning. */
@@ -101,32 +121,35 @@ export async function guard(ctx: JigCtx, id: string, verb: string): Promise<void
 /** `_task_rewrite_state`: one key set, as one write. */
 export async function rewriteState(ctx: JigCtx, id: string, verb: string, key: string, value: string, err: Say): Promise<void> {
   await guard(ctx, id, verb);
-  landState(ctx, id, stateSet(stateText(ctx, id), key, value, today(ctx.clock)), err);
+  const day = today(ctx.clock);
+  landState(ctx, id, (t) => stateSet(t, key, value, day), err);
 }
 
 /** `_task_rewrite_state_remove`: one key dropped, as one write (a missing key still refreshes `updated_at`). */
 export async function rewriteStateRemove(ctx: JigCtx, id: string, verb: string, key: string, err: Say): Promise<void> {
   await guard(ctx, id, verb);
-  landState(ctx, id, stateWithout(stateText(ctx, id), [key], today(ctx.clock)), err);
+  const day = today(ctx.clock);
+  landState(ctx, id, (t) => stateWithout(t, [key], day), err);
 }
 
 /**
- * A state write checked against a revision: the new state written beside the old one first (a write that cannot be
- * made refuses before anything is claimed), then the revision claimed (a refusal takes the temporary away), then the
- * file moved into place, as bash builds `state.tmp.<pid>`, runs `_task_claim_or_refuse` and moves it.
+ * A state write checked against a revision: `text` was built from `checked`, the state the command looked at. Under the
+ * task's lock the state must still be that one; the new one is written beside it (a write that cannot be made refuses
+ * before anything is claimed), the revision claimed, and only then is the file moved into place. `claimed` runs in between.
  */
-export function landClaimed(ctx: JigCtx, id: string, text: string, who: string, expected: number, err: Say): void {
-  const file = stateOf(ctx, id);
-  const tmp = `${file}.tmp.${process.pid}`;
-  writeWhole(tmp, text);
-  try {
-    claimOrRefuse(ctx, who, expected);
-  } catch (e) {
-    removeQuietly(tmp);
-    throw e;
-  }
-  moveInto(tmp, file);
+export function landClaimed(ctx: JigCtx, id: string, checked: string, text: string, who: string, expected: number, err: Say, claimed?: () => void): void {
+  changeTask(ctx, id, { refuse: who, warn: warnTo(err) }, (e) => {
+    if ((e.read("state") ?? "") !== checked) throw stale(who, expected);
+    e.put("state", text, () => {
+      claimOrRefuse(ctx, who, expected);
+      claimed?.();
+    });
+  });
   recordChanged(ctx, err);
+}
+
+function stale(who: string, expected: number): JigError {
+  return new JigError("stale-revision", `${who}: the clone changed since revision ${expected}; read again and retry`);
 }
 
 /** `_task_claim_or_refuse <who> <expected>`: claim the revision above `expected`, or refuse. */
@@ -135,7 +158,7 @@ export function claimOrRefuse(ctx: JigCtx, who: string, expected: number): void 
     case "claimed":
       return;
     case "stale":
-      throw new JigError("stale-revision", `${who}: the clone changed since revision ${expected}; read again and retry`);
+      throw stale(who, expected);
     default:
       throw die(`${who}: cannot claim the clone revision in ${revisionDir(ctx.root)}`);
   }

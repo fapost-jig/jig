@@ -96,7 +96,8 @@ test("a write leaves no temporary file behind", (t) => {
   const root = tmpDir(t);
   createTaskState(ctx(root), "demo", SEED);
   writeTaskState(ctx(root), "demo", { status: "ready" });
-  assert.deepEqual(fs.readdirSync(path.dirname(stateFile(ctx(root), "demo"))), ["state"]);
+  // The task's lock file stays, empty, and is never taken away.
+  assert.deepEqual(fs.readdirSync(path.dirname(stateFile(ctx(root), "demo"))).sort(), [".write.lock", "state"]);
 });
 
 test("reading takes the first line of a key, ignores unknown keys and refuses an invalid task_id", (t) => {

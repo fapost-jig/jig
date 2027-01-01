@@ -15,16 +15,16 @@ import type { JigCtx } from "../context.ts";
 import { jsonQuote } from "../json.ts";
 import { JigError, die } from "../errors.ts";
 import { paths } from "../os/paths.ts";
-import { appendTaskFile } from "../storage/tasks.ts";
+import { appendTaskFile, appendJournal } from "../storage/tasks.ts";
 import { readAutopilotJournal } from "../storage/taskfiles.ts";
 import { revisionRead } from "../storage/revision.ts";
 import { validTaskId } from "../storage/state-read.ts";
-import { isFile, moveInto, readText, removeQuietly, writeWhole } from "../storage/taskwrite.ts";
+import { isFile } from "../storage/taskwrite.ts";
 import { atLimit, modeOf } from "./autopilot.ts";
 import { stateGet, usageError, workspaceDir } from "./read.ts";
 import { designHash, gateState } from "./show.ts";
 import { taskUsage } from "./usage.ts";
-import { claimOrRefuse, guard, recordChanged, rewriteState, stateOf, stateSet, stateText, validField, validRevision } from "./write.ts";
+import { guard, rewriteState, stateSet, stateText, validField, validRevision, landClaimed } from "./write.ts";
 import type { Say } from "./write.ts";
 
 /** A refusal of `task gate` by the task's state: the message and the code a program acts on, `failed` when none. */
@@ -179,6 +179,8 @@ export async function taskGate(ctx: JigCtx, args: readonly string[], err: Say, a
   const dir = workspaceDir(ctx, id);
   if (!isFile(paths.join(dir, "state"))) throw new JigError("not-found", `task gate: unknown task: ${id}`);
   await guard(ctx, id, "task gate");
+  // The state the decision is taken on: it must still be the one when the write lands.
+  const checked = stateText(ctx, id);
   const refusal = await gateCheck(ctx, id, by, decision);
   if (refusal !== undefined) throw new JigError(refusal.code, refusal.message);
   const before = await gateState(ctx, id);
@@ -186,32 +188,12 @@ export async function taskGate(ctx: JigCtx, args: readonly string[], err: Say, a
   if (decision === "answered" && before === "approved") throw die(`task gate: ${id}'s design is approved; nothing waits at its gate`);
   const design = await designHash(ctx, id);
 
-  // The new state and the answer's line, whole, before the claim: a refused claim leaves nothing.
+  // The new state whole, before the claim; the answer's line is appended once the claim stands: a refused one leaves nothing.
   const day = today(ctx.clock);
-  const state = stateSet(stateSet(stateSet(stateText(ctx, id), "gate", decision, day), "gate_design", design, day), "gate_by", by, day);
-  const file = stateOf(ctx, id);
-  const tmp = `${file}.tmp.${process.pid}`;
+  const state = stateSet(stateSet(stateSet(checked, "gate", decision, day), "gate_design", design, day), "gate_by", by, day);
+  const line = `${nowUtc(ctx.clock)}\t${design}\t${by}\t${answer}\n`;
   const answers = paths.join(dir, "gate-answers");
-  const jtmp = `${answers}.tmp.${process.pid}`;
-  writeWhole(tmp, state);
-  if (decision === "answered") {
-    try {
-      writeWhole(jtmp, `${readText(answers) ?? ""}${nowUtc(ctx.clock)}\t${design}\t${by}\t${answer}\n`);
-    } catch (e) {
-      removeQuietly(tmp);
-      throw e;
-    }
-  }
-  try {
-    claimOrRefuse(ctx, "task gate", expected);
-  } catch (e) {
-    removeQuietly(tmp);
-    removeQuietly(jtmp);
-    throw e;
-  }
-  if (decision === "answered") moveInto(jtmp, answers);
-  moveInto(tmp, file);
-  recordChanged(ctx, err);
+  landClaimed(ctx, id, checked, state, "task gate", expected, err, decision === "answered" ? () => appendJournal(answers, line) : undefined);
 
   // The stop of an attended run at this gate is answered by the decision.
   if (stateGet(ctx, id, "autopilot") === "stopped" && by === "human" && stageBeforeGate(stopStage(ctx, id))) {

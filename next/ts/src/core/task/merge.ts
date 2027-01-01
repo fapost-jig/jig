@@ -4,6 +4,7 @@
 // `absorbed_into`, and its queue waits move to <to> (`queue_absorb`). Partial: <from> stays live with `partly_in`. Both
 // ends record the link (`absorbs`, `absorbs_partly`). The tracker is never called.
 
+import { today } from "../clock.ts";
 import { Buffer } from "node:buffer";
 import type { JigCtx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
@@ -21,7 +22,7 @@ import { taskArtifact } from "./artifact.ts";
 import { stateGet, usageError } from "./read.ts";
 import { taskUsage } from "./usage.ts";
 import { workspaceRoot } from "./workspace.ts";
-import { guard, rewriteState, warn } from "./write.ts";
+import { guard, rewriteState, warn, landState, stateSet, valueIn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 /** `_task_list_add <list> <id>`: the comma-separated list with `id` added once. */
@@ -68,9 +69,16 @@ function absorbedTree(root: string): string[] {
   return out.sort(byteCompare);
 }
 
+/** <item> added to the comma list of <key>, read from the state as it is when it is written. */
+async function addToState(ctx: JigCtx, id: string, key: string, item: string, err: Say): Promise<void> {
+  await guard(ctx, id, "task merge");
+  const day = today(ctx.clock);
+  landState(ctx, id, (t) => stateSet(t, key, listAdd(valueIn(t, key), item), day), err);
+}
+
 /** Append `text` to the task.md of `id`, as `task_artifact append <id> task --from <note> >/dev/null` does. */
 async function appendToBrief(ctx: JigCtx, id: string, text: string, err: Say): Promise<void> {
-  await taskArtifact({ project: async () => ctx, cwd: ctx.root, stdin: async () => Buffer.from(text, "utf8"), out: () => undefined, err }, ["append", id, "task"]);
+  await taskArtifact({ project: async () => ctx, cwd: ctx.root, stdin: async () => Buffer.from(text, "utf8"), out: () => undefined, err, goesOn: true }, ["append", id, "task"]);
 }
 
 /** `jig task merge <from> --into <to> [--partial]`; what it prints on stdout. */
@@ -131,12 +139,12 @@ export async function taskMerge(ctx: JigCtx, args: readonly string[], err: Say):
   await appendToBrief(ctx, to, `\n## Absorbed: ${from} (${how})\n\n${goal}\n\nIts documents: absorbed/${from}/.\n`, err);
 
   if (partial) {
-    await rewriteState(ctx, to, "task merge", "absorbs_partly", listAdd(stateGet(ctx, to, "absorbs_partly"), from), err);
-    await rewriteState(ctx, from, "task merge", "partly_in", listAdd(stateGet(ctx, from, "partly_in"), to), err);
+    await addToState(ctx, to, "absorbs_partly", from, err);
+    await addToState(ctx, from, "partly_in", to, err);
     await appendToBrief(ctx, from, `\n## Partly in ${to}\n\nPart of this work is done by ${to}; its task.md says which.\n`, err);
     return `task merge: ${to} takes part of ${from}; ${from} stays open\n`;
   }
-  await rewriteState(ctx, to, "task merge", "absorbs", listAdd(stateGet(ctx, to, "absorbs"), from), err);
+  await addToState(ctx, to, "absorbs", from, err);
   await rewriteState(ctx, from, "task merge", "absorbed_into", to, err);
   await archiveWithReason(ctx, from, "absorbed", err);
   return `task merge: ${from} absorbed into ${to}; ${from} is archived\n`;
