@@ -191,6 +191,7 @@ describe("budget: the judged verdict", () => {
   test("a file the change writes is over when the median of its trio is above the trio budget, with the trio and the share seconds", () => {
     const v = judge(table({ "test/new.test.ts": 3 }), ["test/new.test.ts"], { "test/new.test.ts": [1.4, 1.5, 1.6, 1.5, 1.5, 1.5] });
     assert.deepEqual(v.over, [{ file: "test/new.test.ts", trio: 1.5, share: 3 }]);
+    assert.deepEqual(v.judged, v.over);
   });
 
   test("the trio budget itself passes, the next hundredth does not", () => {
@@ -410,6 +411,7 @@ describe("budget: the command line", () => {
     assert.deepEqual(r.measured, ["test/new.test.ts", "test/ref.test.ts", "test/small.test.ts"]);
     assert.match(r.out, /^judged\ttest\/new\.test\.ts\ttrio 0\.90 s\tshare 1\.80 s$/m);
     assert.match(r.summary, /Judged \(changed since `HEAD\^1`, 2 s as 3 copies\): 1, over: 0\./);
+    assert.match(r.summary, /^- `test\/new\.test\.ts`: trio median 0\.90 s \(budget 2 s\), in the share 1\.80 s$/m);
   });
 
   test("the calibration line gives the trio / share ratio of each reference and their median, and never changes the exit status", async (t) => {

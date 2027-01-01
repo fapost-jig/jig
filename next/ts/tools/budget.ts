@@ -71,7 +71,7 @@ export interface Over {
   readonly normalised: number;
 }
 
-/** A judged file over the trio budget. */
+/** A judged file and its time, which the verdict and both reports read from here. */
 export interface Judged {
   readonly file: string;
   /** The median of the trio values. */
@@ -83,6 +83,8 @@ export interface Judged {
 export interface Verdict {
   /** The run's speed against the history: 1 without a history. */
   readonly coefficient: number;
+  /** Every judged file with its median trio time, in the order of `gate`. */
+  readonly judged: Judged[];
   /** The judged files whose median trio time is over the trio budget, the slowest first. */
   readonly over: Judged[];
   /** The other files of test/ not in the list that are over the share's budget once normalised: only reported. */
@@ -169,16 +171,15 @@ export function references(current: Durations, listed: ReadonlySet<string>, gate
  */
 export function verdict(input: Input): Verdict {
   const k = coefficient(input.current, input.history);
-  const over: Judged[] = [];
+  const judged: Judged[] = [];
   for (const file of input.gate) {
     const values = input.trio.get(file);
     if (values === undefined || values.length === 0) throw new Error(`${file} is judged but has no trio measurement`);
     const share = input.current.get(file);
     if (share === undefined) throw new Error(`${file} is judged but is not in the share's table`);
-    const trio = median([...values]);
-    if (trio > input.trioBudget) over.push({ file, trio, share });
+    judged.push({ file, trio: median([...values]), share });
   }
-  over.sort((a, b) => b.trio - a.trio || (a.file < b.file ? -1 : 1));
+  const over = judged.filter((j) => j.trio > input.trioBudget).sort((a, b) => b.trio - a.trio || (a.file < b.file ? -1 : 1));
   const reported: Over[] = [];
   for (const [file, seconds] of input.current) {
     if (input.listed.has(file) || !file.startsWith("test/") || input.gate.includes(file)) continue;
@@ -186,7 +187,7 @@ export function verdict(input: Input): Verdict {
     if (normalised > input.budget) reported.push({ file, seconds, normalised });
   }
   reported.sort((a, b) => b.normalised - a.normalised || (a.file < b.file ? -1 : 1));
-  return { coefficient: k, over, reported };
+  return { coefficient: k, judged, over, reported };
 }
 
 /** The table of `<seconds>\t<file>` lines; a line that is not one is skipped, and a file named twice keeps the longer. */
@@ -396,11 +397,9 @@ export async function budgetMain(argv: readonly string[], io: Io, packageRoot: s
   );
   const md: string[] = ["### Time budget of a test file", ""];
   md.push(rev === undefined ? "No `--changed-since`: nothing judged." : `Judged (changed since \`${rev}\`, ${trioBudget} s as ${COPIES} copies): ${gate.length}, over: ${v.over.length}.`);
-  for (const file of gate) {
-    const values = trio.get(file) as number[];
-    const line = `judged\t${file}\ttrio ${secs(median([...values]))} s\tshare ${secs(current.get(file) as number)} s`;
-    io.out(`${line}\n`);
-    md.push(`- \`${file}\`: trio median ${secs(median([...values]))} s (budget ${trioBudget} s), in the share ${secs(current.get(file) as number)} s`);
+  for (const j of v.judged) {
+    io.out(`judged\t${j.file}\ttrio ${secs(j.trio)} s\tshare ${secs(j.share)} s\n`);
+    md.push(`- \`${j.file}\`: trio median ${secs(j.trio)} s (budget ${trioBudget} s), in the share ${secs(j.share)} s`);
   }
   if (v.reported.length > 0) md.push("", `Reported, not judged (over ${budget} s in the share once normalised by ${v.coefficient.toFixed(2)}x):`);
   for (const o of v.reported) {

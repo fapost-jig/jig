@@ -16,12 +16,14 @@
 //
 // What a changed path reaches:
 // - a source or a test file: the tests that import it, directly or through other files (`import … from`, `export … from`,
-//   `import "…"`, `import("…")`), or read it by path (`path.join(packageRoot, "src", …)`, a `"src/….ts"` literal). The walk
-//   does not pass through the CLI dispatcher (src/cli/run.ts, src/cli/main.ts, and the directory src/cli/ a test hands it as
-//   its entry): it imports every command, so through it every source file reaches most of the suite. A test that drives Jig
-//   through the dispatcher, in process or as a subprocess, is run by CI;
+//   `import "…"`, `import("…")`), or read it by path (`path.join(packageRoot, "src", …)`, a `"src/….ts"` literal), or start it by
+//   path as a process of its own (`path.join(packageRoot, "test", "writer.ts")`, `new URL("../tools/x.ts", import.meta.url)`). A
+//   helper of test/ that no test is seen to reach is named as left to CI. The walk does not pass through the CLI dispatcher
+//   (src/cli/run.ts, src/cli/main.ts, and the directory src/cli/ a test hands it as its entry): it imports every command, so
+//   through it every source file reaches most of the suite. A test that drives Jig through the dispatcher, in process or as a
+//   subprocess, is run by CI;
 // - a command of src/cli/: the tests that import it; the dispatcher itself, the tests that import that very file;
-// - a file of tools/: the tests that import it;
+// - a file of tools/: the tests that import it or start it by path;
 // - a generated schema under schemas/: the tests that import its generator, tools/gen-schemas.ts;
 // - anything else that is read, not imported (a page, a template, a profile, an adapter, the map, a fixture, a table,
 //   package.json): the tests that build its path from the root of the repository or of this package (`readsOf`). A path read by
@@ -109,8 +111,8 @@ function normal(rel: string): string | undefined {
   return n.startsWith("../") || n === ".." ? undefined : n;
 }
 
-/** What one file depends on: the files it imports or reads, and the directories it reads (a prefix ending in `/`). */
-export function edgesOf(rel: string, text: string, exists: (rel: string) => boolean): { files: Set<string>; dirs: Set<string> } {
+/** What one file depends on: the files it imports, starts or reads, and the directories it reads (a prefix ending in `/`). */
+export function edgesOf(rel: string, text: string, pkgRel: string, exists: (rel: string) => boolean): { files: Set<string>; dirs: Set<string> } {
   const files = new Set<string>();
   const dirs = new Set<string>();
   const from = path.posix.dirname(rel);
@@ -139,6 +141,20 @@ export function edgesOf(rel: string, text: string, exists: (rel: string) => bool
   for (const m of text.matchAll(/["'`](src\/[^"'`\s]+\.ts)["'`]/g)) {
     const target = normal(m[1] as string);
     if (target !== undefined && exists(target)) files.add(target);
+  }
+  // A module named by a URL beside this one: `new URL("../tools/stuck.ts", import.meta.url)`.
+  for (const m of text.matchAll(/\bnew URL\(\s*["'](\.[^"'\s]*\.ts)["']\s*,\s*import\.meta\.url\s*\)/g)) {
+    const target = normal(path.posix.join(from, m[1] as string));
+    if (target !== undefined && exists(target)) files.add(target);
+  }
+  // A module whose path is written out from a root or from the file's own directory, as a helper started as a process of its own
+  // is: `path.join(packageRoot, "test", "writer.ts")`. A directory says nothing about which of its files is started, so it is
+  // no edge here. The sources build paths of the project they are run in, never of this package.
+  if (!rel.startsWith("src/")) {
+    for (const read of readsOf(rel, text, pkgRel)) {
+      const target = read.startsWith(`${pkgRel}/`) ? read.slice(pkgRel.length + 1) : "";
+      if (exists(target)) files.add(target);
+    }
   }
   return { files, dirs };
 }
@@ -240,7 +256,7 @@ export function affectedTests(input: AffectedInput): Affected {
     } catch {
       continue;
     }
-    const e = edgesOf(f, text, exists);
+    const e = edgesOf(f, text, pkgRel, exists);
     for (const t of e.files) {
       let s = rev.get(t);
       if (s === undefined) rev.set(t, (s = new Set()));
@@ -280,6 +296,13 @@ export function affectedTests(input: AffectedInput): Affected {
     return tests(seen);
   };
   const tooMany = (n: number): boolean => n * 2 > suite;
+
+  // A helper nothing is seen to import or start: how a test reaches it is not told by the graph, so it is never silently nothing.
+  for (const x of new Set(start)) {
+    if (!x.startsWith("test/") || isTest(x) || !known.has(x) || reached([x]).length > 0) continue;
+    left.push(`${prefix}${x}: no test is seen to import or start it`);
+    placed.splice(placed.indexOf(`${prefix}${x}`), 1);
+  }
 
   const found = new Set(reached(start));
   const direct = new Set(tests([...start, ...start.flatMap((x) => [...importers(x)])]));

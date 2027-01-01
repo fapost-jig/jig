@@ -24,10 +24,13 @@ import { taskNew } from "../src/core/task/new.ts";
 import { taskSet } from "../src/core/task/set.ts";
 import { taskStart } from "../src/core/task/start.ts";
 import { Stub, installPrograms } from "./forge-stub.ts";
-import { Hist } from "./promote-kit.ts";
+import { Hist, rev } from "./promote-kit.ts";
 import { copyProject, coreCtx, commitAll, git, prototype, writeFile } from "./kit.ts";
 import type { CoreCtx, CoreCtxOpts, ForgeRule, TestCtx } from "./kit.ts";
 import { makeProject, portPath, tmpDir } from "./helpers.ts";
+
+// The same helpers as the promotion's, handed on for the files that take them from here.
+export { configSet, localSet, refusal, remoteRef, rev } from "./promote-kit.ts";
 
 export const PR = "https://github.com/example/example/pull/99";
 export const MR = "https://gitlab.example/example/example/-/merge_requests/99";
@@ -57,22 +60,6 @@ export const taskFile = (dir: string, name: string, id = "T-1"): string => path.
 
 /** The file the person's word to land without review is kept in. */
 export const wordFile = (dir: string): string => taskFile(dir, "land-without-review");
-
-/** Set a key of the project's config.yaml, or add it. */
-export function configSet(dir: string, key: string, value: string): void {
-  const file = path.join(dir, ".ai", "config.yaml");
-  const text = fs.readFileSync(file, "utf8");
-  const re = new RegExp(`^${key.replace(/\./g, "\\.")}:.*$`, "m");
-  fs.writeFileSync(file, re.test(text) ? text.replace(re, () => `${key}: ${value}`) : `${text}${key}: ${value}\n`);
-}
-
-/** Set a key of this clone's own settings, replacing its line. */
-export function localSet(dir: string, key: string, value: string): void {
-  const file = path.join(dir, ".ai", "config.local.yaml");
-  const lines = fs.existsSync(file) ? fs.readFileSync(file, "utf8").split("\n").filter((l) => l !== "" && !l.startsWith(`${key}:`)) : [];
-  lines.push(`${key}: ${value}`);
-  fs.writeFileSync(file, `${lines.join("\n")}\n`);
-}
 
 /** The forge cache's rows as the file has them. */
 export function cacheRows(dir: string): string[][] {
@@ -142,12 +129,6 @@ export const SENDS = "no commit: landing the pull request a ship already sent";
 export function facts(over: Partial<LandFacts> = {}): LandFacts {
   return { staging: "staging", base: "main", baseBranch: "main", branch: "task/T-1", pr: PR, into: "staging", recordInto: "", review: "ask", without: false, wordTracked: false, ...over };
 }
-
-/** The commit `ref` names in the repository `dir`. */
-export const rev = (dir: string, ref: string): string => git(dir, "rev-parse", ref).trim();
-
-/** `git ls-remote origin <ref>`: the commit, or "". */
-export const remoteRef = (dir: string, ref: string): string => git(dir, "ls-remote", "origin", ref).split("\t")[0] ?? "";
 
 /** The directory `gh` and `glab` are found in, made once per test process. */
 const programs = (): string => prototype("land-programs", (t) => installPrograms(tmpDir(t, "jig-bin-")));
@@ -265,17 +246,6 @@ export function landRun(dir: string, o: { stub?: Stub; env?: Record<string, stri
     err: () => err,
     landing: (opts = {}) => new Landing(ctx, forge, put, say, opts),
   };
-}
-
-/** What a refusal said: its code and message; the test fails when the promise did not end in a `JigError`. */
-export async function refusal(p: Promise<unknown>): Promise<{ code: string; message: string }> {
-  try {
-    await p;
-  } catch (e) {
-    if (e instanceof JigError) return { code: e.code as string, message: e.message };
-    throw e;
-  }
-  throw new Error("expected a refusal");
 }
 
 /** `taskLand` through a context of the kit: the answer or the refusal, and what it said. `json` is `--json`. */

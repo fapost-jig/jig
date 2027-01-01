@@ -198,12 +198,13 @@ unscoped local `jig verify`; CI runs the same in shares of its own jobs (`ts`, `
 `jig verify --files next/ts/test/<x>.test.ts` runs `next-ts::test_next_ts_named_test_files_pass` instead: the
 type check and the named test files alone, in seconds. A source or helper under `next/ts/src` or `next/ts/test` pulls the
 `next-ts::` group, and there `test_next_ts_checks_pass` runs, besides the type check, the schema drift, the architecture,
-the bundle and the dependency rules, only the test files that reach the changed files by import
-(`next/ts/tools/affected-tests.ts`, which does not walk through the CLI dispatcher, so a test that drives Jig through
-`jig <command>` is left to CI). A generated schema `next/ts/schemas/*.json` runs the tests that reach its
-generator `tools/gen-schemas.ts`. A file the import graph cannot see — a page, a template, a profile, a fixture, a table,
-`package.json` — runs the tests that build its path. When over half of the suite is reached, only the changed test files and
-the tests that import or read a changed file directly run. A narrowed run never runs the whole suite: it prints
+the bundle and the dependency rules, only the test files that reach the changed files by import, or by a path written in the
+test, as a helper started as a process of its own is (`next/ts/tools/affected-tests.ts`, which does not walk through the CLI
+dispatcher, so a test that drives Jig through `jig <command>` is left to CI). A generated schema `next/ts/schemas/*.json` runs
+the tests that reach its generator `tools/gen-schemas.ts`. A file the import graph cannot see — a page, a template, a profile,
+a fixture, a table, `package.json` — runs the tests that build its path. When over half of the suite is reached, only the
+changed test files and the tests that import or read a changed file directly run. A narrowed run never runs the whole suite:
+it prints
 `left to CI: <path>: <why>` for a path it cannot place, and CI's `ts` job runs the whole suite on the pull request, so a
 regression only an unselected test sees shows up there. `jig verify --full` runs `npm run check` here. CI skips the
 named-files test for the same reason.
