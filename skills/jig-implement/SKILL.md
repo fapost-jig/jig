@@ -20,7 +20,7 @@ external-process contract in the same reference, then complete this stage's chec
 Read every `required:` document before writing code. Conventions and invariants are not
 suggestions: a change that violates one is wrong even when it works. A `catalog:` line is
 metadata only — decide whether it matters, and pull it in with `--ids <id>` when it does.
-A `finding:` line names what review found before in a file you touch (only for files given with `--files` or already changed): re-check each against the plan's What can break table.
+A `finding:` line names what review found before, or a bug found after a merge, in a file you touch (only for files given with `--files` or already changed): re-check each against the plan's What can break table.
 An `exemplar:` line names a file to write like: open it before you write a new file of that kind. A written rule outranks it.
 A `staging:` line with no answer yet is answered first, as
 [requirements guidance](../jig-task/references/requirements-and-planning.md#when-staging-already-changed-a-file) says, then the code is written.
@@ -113,6 +113,9 @@ when there are steps — or, on a red `main`, take the test that failed in CI �
 backticks in a *What can break* table (in `task.md`, `discovery.md`, `plan.md` or `design.md`), and
 run it passing alone with `jig verify --files <test>`.
 `status ready` refuses a hotfix without that run.
+
+When the test of a bug found after the merge passes, close its finding: findings,
+["A bug found after the merge"](../jig-review/references/findings.md#a-bug-found-after-the-merge).
 
 For UI criteria, follow the [state inventory](../jig-task/references/ui-states.md) and
 retain UI evidence for applicable failure states as well as the happy path.

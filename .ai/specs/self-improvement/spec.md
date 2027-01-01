@@ -46,8 +46,8 @@ proactive about it, not only learn after the fact.)
 
 - Hidden assumptions — "this holds only if …": the runtime's transcripts still exist when costs are
   read (Claude Code deletes them after about 30 days), so costs are read at the end of each stage;
-  a bug after merge can be traced to the task that made it, through `git blame` to the commit and
-  the commit to its task.
+  a bug after merge can be traced to the task that made it — the agent takes a candidate commit from
+  `git blame`, confirms it by reading, and finds that commit's task.
 - The main trade-off: every new step — a plan check, a check on every edit — costs tokens and time.
   It stays only if the numbers show it saves more than it costs.
 - The weakest point: the agent that reviews is part of the same harness. A reviewer that records
@@ -91,8 +91,10 @@ proactive about it, not only learn after the fact.)
 - **Costs are read at the end of each stage**, by a hook, into the journal. Missing data is empty,
   never zero, and each value names its source.
 - **A bug after merge is traced, not tagged.** Analysing a fix, the agent finds the commit that
-  introduced the fixed lines (`git blame`) and that commit's task, and records the link; when none
-  is found, "source unknown". Nobody marks anything by hand.
+  brought the mistake in — `git blame` gives a candidate, the agent confirms it — and that commit's
+  task, and records them as a finding of the fixing task; when it cannot show the commit, "source
+  unknown". Nobody marks anything by hand. Jig computes no link itself: blame alone named the right
+  task in 11 of 31 past fixes and the wrong one in 16 (adr-20270101-a-bug-after-merge-is-traced-by-the-agent).
 - **Two rhythms.** Per task, at consolidation, while the context is fresh: each finding gets the
   reason it was missed (no rule; a rule `jig context` did not give for these files; a rule given and
   not applied; no test; a mistake every project makes). No rule is proposed from one task. Weekly
@@ -147,7 +149,7 @@ proactive about it, not only learn after the fact.)
 
 - Reading costs from the runtime's transcripts is possible for Claude Code and Codex, subagents
   included — taken at normal; `task-metrics`' analysis tests it.
-- `git blame` finds the task behind most fixed lines — taken at normal; tested on real fixes in a
-  client project.
+- `git blame` finds the task behind most fixed lines — tested on 31 fixes of this repository and
+  false: 11 right, 16 wrong, 4 unknown. Not tested in a client project.
 - A check on every edit runs in seconds for the stacks Jig's projects use — taken at normal;
   `check-on-edit`'s analysis measures it.

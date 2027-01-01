@@ -142,7 +142,7 @@ ending in a two-stage purge. Informal synonyms: cleanup, GC.
 
 `.ai/runtime/jig.db` at the clone root: a local SQLite database (through `node:sqlite`) of what each task cost — a
 table per kind of fact (`task`, `stage`, `usage`, `finding`, `event` written today; `review_round`, `ship`, `ci_run`,
-`verify_run`, `tool_failure`, `context_given`, `defect_link` waiting for their metric tasks; verify runs are kept meanwhile as
+`verify_run`, `tool_failure`, `context_given` waiting for their metric tasks, `defect_link` left empty; verify runs are kept meanwhile as
 `event` rows of kind `verify_run`), its schema numbered by
 `PRAGMA user_version` — read by `jig metrics` and `jig context` (past findings) and trimmed by Housekeeping after
 `housekeeping.extract_ttl` (adr-20261216-task-metrics-are-captured-at-stage-ends, amendment of 2026-12-17). It
