@@ -116,7 +116,7 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
   `.ai/config.local.yaml`, `*.log`, `.claude/worktrees/`) and `.gitattributes` — the first two
   deliberately without a trailing slash, so that a checkout sharing another one's workspace
   through a directory link still ignores it. `jig upgrade`
-  writes neither file: it asks git which of these lines the project lacks and names them ([Upgrading](/upgrading)). With
+  writes neither file: it asks git which of these lines, all but `*.log`, the project lacks and names them ([Upgrading](/upgrading)). With
   `--session-hook` it also adds the session hooks to `.claude/settings.json`. It connects the check after each edit
   (`jig-check-hook`) in `.claude/settings.json` and `.codex/hooks.json`: a missing file is created, and in an existing one
   Jig adds one new entry to its own `hooks` list and changes no other byte; a file that is not plain JSON is left as it is.

@@ -7,7 +7,7 @@ domains:
   - install
 paths: []
 summary: Why an upgrade that placed nothing leaves .ai/manifest untouched, and why the recorded source may always be written back.
-reviewed_at: 2026-11-07
+reviewed_at: 2027-01-01
 ---
 # `jig upgrade` records a source only when it installed something from it
 
@@ -92,3 +92,11 @@ The run said nothing about any of this. The only summary was link mode's
   is recorded. `jig init --from <dir>`, which the run names, moves it.
 - The decision table now keeps a tally as it runs. A new action row has to add itself to it,
   or the summary quietly under-reports.
+
+> **Amendment (2027-01-01, task JIG-57-upgrade-deferred-findings).** In link mode the recorded version
+> follows the checkout `.ai/scripts` leads to, which is the code the project runs. When the offered
+> source would be recorded while `.ai/scripts` is not a link into it, the manifest keeps its
+> `jig.version`, and the run says so and names the command to repeat once the link is moved away; a
+> dry run says the same, and `to` of `--json` is the recorded version. A skill or a template that
+> leads elsewhere holds no version back. The rule is the one `jig init` already follows
+> (`versionToRecord`), narrowed to the scripts.

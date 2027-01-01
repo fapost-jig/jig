@@ -23,7 +23,7 @@ them, see [What's next](/roadmap).
 
 {/* Each entry names the Jig task that closes it. The entry is removed by that task's own pull request, the one that merges the fix. Rule: .ai/knowledge/conventions/documentation.md */}
 
-{/* Closed by the sweep that takes finding F3 of hooks-on-upgrade (deferred): removed once a hook written only into a gitignored runtime file leaves no committed record that reads as removed in another clone. */}
+{/* Closed by JIG-58 (finding F3 of hooks-on-upgrade): removed once a hook written only into a gitignored runtime file leaves no committed record that reads as removed in another clone. */}
 ### A gitignored `.claude/settings.json` leaves your colleagues without the check after each edit
 
 **What you see.** In a project that gitignores `.claude/settings.json` or `.codex/hooks.json`,
@@ -38,20 +38,6 @@ in those clones; nothing else breaks.
 **What to do instead.** In each such clone, add the lines from
 [A check after each edit](/configuration#a-check-after-each-edit) to the runtime's file by hand, or put
 them in `.claude/settings.local.json`; Jig counts a hook connected there.
-
-{/* Closed by the sweep that takes finding F4 of hooks-on-upgrade (deferred): removed once a repeat that carries on an unmerged upgrade lists the hooks' manual steps in --json too. */}
-### A repeated `jig upgrade --json` can leave out the hooks' manual steps
-
-**What you see.** When `jig upgrade --json` runs again while the upgrade's earlier branch is still
-unmerged, and carries on with it, `manual_steps` lacks the steps about hooks: approving the Codex hook
-in `/hooks`, and the lines to add to a runtime file Jig would not edit. The upgrade's commit and pull
-request still list them under `Manual steps:`. The steps about `.gitignore`
-and `.gitattributes` lines are there, but read from your checkout, so on a branch other than the
-upgrade's they can differ from the pull request's.
-
-**What it costs.** A program that reads only the JSON — a page, a script — does not show those steps.
-
-**What to do instead.** Read the steps from the upgrade's pull request, or from the first run's JSON.
 
 {/* Closed by the sweep that takes finding F3 of finish-metrics-db (deferred): removed once `implement_model` is null with a reason for a task whose implement ran in another runtime's process. */}
 ### `jig metrics` can name the coordinator's model for a stage another runtime did

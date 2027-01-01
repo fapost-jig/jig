@@ -23,6 +23,21 @@ export function manifestHeader(ctx: Pick<Ctx, "root">, key: string): string | un
   return undefined;
 }
 
+/**
+ * Every `hook.<runtime>.<hook>: <hash> <file>` line above the `---` of a manifest's text, as `[key, value]` in the order written:
+ * the records of the hooks Jig connected. The one reader of their shape, for a manifest on disk and one read from git.
+ */
+export function hookRecordLines(manifest: string): Array<[string, string]> {
+  const out: Array<[string, string]> = [];
+  for (const raw of manifest.split("\n")) {
+    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (line === "---") break;
+    const m = /^(hook\.[^:\s]+):[ ]?(.*)$/.exec(line);
+    if (m !== null) out.push([m[1] as string, m[2] as string]);
+  }
+  return out;
+}
+
 /** The directories of a PATH value, split on the platform's delimiter (`:` or `;`), in the internal form. */
 export function pathEntries(value: string, rules: PathRules = paths): string[] {
   return rules.pathEntries(value);

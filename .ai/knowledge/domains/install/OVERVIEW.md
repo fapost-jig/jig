@@ -17,7 +17,7 @@ paths:
   - scripts/lib/globalskill.sh
   - .github/scripts/release-lib.sh
   - next/ts/src/core/install/global-skill.ts
-reviewed_at: 2026-12-31
+reviewed_at: 2027-01-01
 ---
 # Install
 
@@ -114,7 +114,8 @@ project owns.
   left out of that count a repeat of an interrupted run would write nothing and report
   `manifest unchanged`. The source already recorded
   is the exception, written back whether or not anything was placed: in link mode the
-  project runs that checkout's scripts, so its version moves with it. So is a project recording
+  project runs that checkout's scripts, so its version moves with it; while `.ai/scripts` leads elsewhere than the
+  source offered, the recorded version stays and the run says how to move the link. So is a project recording
   unreleased code (`X.Y.Z+<sha>`) upgraded from a released source: its bytes are the release's,
   and the header says so (adr-20260922, amended 2026-11-07). A real run ends by
   asking the install it has just made whether anything is still not installed, and naming

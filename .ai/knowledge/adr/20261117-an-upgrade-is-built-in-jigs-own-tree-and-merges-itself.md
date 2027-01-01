@@ -10,7 +10,7 @@ domains:
 paths:
   - docs/upgrading.mdx
 summary: Why a copy-mode upgrade is built, committed and shipped in Jig's own tree without touching the person's checkout, and merges its own pull request on green CI at any agent.git unless the personal upgrade.merge is human.
-reviewed_at: 2026-12-31
+reviewed_at: 2027-01-01
 ---
 # A copy-mode upgrade is built, committed and shipped in Jig's own tree, and merges its own pull request on green CI unless `upgrade.merge` is `human`
 
@@ -211,3 +211,27 @@ each carries an amendment of 2026-11-17 pointing here.
 > fast-forwarding the local branch or pushing its unpushed commits for the person (more ways to move
 > or publish something of theirs, for a case the printed command covers); carrying the fix over to
 > the next version's branch.
+
+> **Amendment (2027-01-01, task JIG-57-upgrade-deferred-findings).** Two rules of the amendment of
+> 2026-12-31 on Jig's files were wrong and are replaced.
+>
+> - **A later run of Jig does not clear what it kept.** A file of Jig's counts as changed when the
+>   tip changed it since it parted from a commit of Jig's. A later run answers only for the files it
+>   changed itself, and only those are left out of the comparison with the commits below it. So "a
+>   person's change of Jig's file made before such a run is not refused, only listed" no longer holds:
+>   it is refused, with the flag and at `agent.git: merge`, since the run had kept the person's version.
+>   The same holds for a base's change of a Jig file merged into the branch before a later run.
+>   The refusal asks for a file to be put back only where that is known to end merged, and this
+>   replaces "with no advice to put it back" of 2026-12-31 as the one rule for it: the tips did not
+>   part; Jig's commits are one line, the cut and its later runs; no later run changed the file; the
+>   commit named holds it; and the base's own line (first parents) has no commit changing it since
+>   Jig cut the branch, whatever the branch holds now. There it names
+>   `git checkout <sha> -- <files>` after a later run, and "put them back as <sha> has them" for a
+>   branch with one commit of Jig's. Everywhere else it says to review and merge the branch.
+>   Rejected: telling the base's change by comparing contents (a file the merge mixed reads as the
+>   person's, and putting it back drops the base's fix).
+> - **Tips that parted are judged on what each holds.** Each tip is compared with the commits of Jig's
+>   it contains first, then with the other side's, and with the other side's only on files the tip
+>   itself changed. A later run of Jig on one side only is therefore told as a diverged branch, with
+>   the commands that join it. Where each side's commit of Jig's holds a file otherwise, the refusal
+>   says which side the commit is on and names no command.

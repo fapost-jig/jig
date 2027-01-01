@@ -119,35 +119,83 @@ export async function branchCommits(ctx: JigCtx, base: string, tips: readonly st
 export interface Altered {
   readonly commit: JigCommit;
   readonly files: readonly string[];
+  /** The commit is not in `tip`: it stands on the other side of tips that parted. */
+  readonly absent: boolean;
+  /** Jig's commits are one line with one cut and its later runs, so putting the files back as `commit` has them satisfies every one. */
+  readonly restorable: boolean;
 }
 
 /**
  * The first of Jig's commits whose files `tip` holds otherwise: the paths its manifest records, and the manifest itself.
- * `AGENTS.md` and the runtimes' hook files are the project's and are not among them. A commit that a later run of Jig was made
- * on top of is left out: that run is the one compared. A manifest that cannot be read, or lists nothing, refuses the run.
+ * `AGENTS.md` and the runtimes' hook files are the project's and are not among them. The commits `tip` contains are asked
+ * before those it does not.
+ *
+ * A file counts when `tip` changed it since it parted from the commit. A later run of Jig (one made on top of another commit
+ * of Jig's) answers only for the files it changed itself, and what it changed is not asked of the commits below it: a file it
+ * kept as a person had it stays the person's change. A manifest that cannot be read, or lists nothing, refuses the run.
  */
 export async function alteredJigFiles(ctx: JigCtx, jigs: readonly JigCommit[], tip: string): Promise<Altered | undefined> {
-  const superseded = new Set<string>();
+  const ancestor = async (a: string, b: string): Promise<boolean> => {
+    const r = await git(ctx, ctx.root, ["merge-base", "--is-ancestor", a, b]);
+    if (r.code !== 0 && r.code !== 1) throw unread("merge-base");
+    return r.code === 0;
+  };
+  /** Of each later run: the commits of Jig's it was made on top of. */
+  const below = new Map<string, Set<string>>();
   for (const later of jigs.filter((c) => c.again)) {
-    for (const c of jigs) {
-      if (c.sha === later.sha || superseded.has(c.sha)) continue;
-      const r = await git(ctx, ctx.root, ["merge-base", "--is-ancestor", c.sha, later.sha]);
-      if (r.code === 0) superseded.add(c.sha);
-      else if (r.code !== 1) throw unread("merge-base");
-    }
+    const under = new Set<string>();
+    for (const c of jigs) if (c.sha !== later.sha && (await ancestor(c.sha, later.sha))) under.add(c.sha);
+    if (under.size > 0) below.set(later.sha, under);
   }
-  for (const commit of jigs) {
-    if (commit.sha === tip || superseded.has(commit.sha)) continue;
+  // Later runs made side by side answer to each other too: one line of commits, or no putting back satisfies them all.
+  let oneLine = true;
+  for (const [i, a] of jigs.entries()) for (const b of jigs.slice(i + 1)) oneLine &&= (await ancestor(a.sha, b.sha)) || (await ancestor(b.sha, a.sha));
+  const restorable = oneLine && jigs.length - below.size <= 1;
+  const inTip: JigCommit[] = [];
+  const outside: JigCommit[] = [];
+  for (const c of jigs) ((await ancestor(c.sha, tip)) ? inTip : outside).push(c);
+  for (const commit of [...inTip, ...outside]) {
+    if (commit.sha === tip) continue;
+    const absent = outside.includes(commit);
     const listed = await manifestPathsAt(ctx, commit.sha);
     if (listed === undefined || listed.length === 0) {
       throw die(`upgrade: the manifest of Jig's commit ${commit.sha.slice(0, 12)} ${listed === undefined ? "could not be read" : "lists no file"}, so whether Jig's files were changed after it cannot be told; nothing was sent. Review the branch and merge it yourself`);
     }
     const owned = new Set([...listed, ".ai/manifest"]);
     owned.delete("AGENTS.md");
-    const files = (await differ(ctx, commit.sha, tip)).filter((f) => owned.has(f));
-    if (files.length > 0) return { commit, files };
+    let files = (await differ(ctx, commit.sha, tip)).filter((f) => owned.has(f));
+    if (below.has(commit.sha)) {
+      const own = new Set(await differ(ctx, `${commit.sha}^`, commit.sha));
+      files = files.filter((f) => own.has(f));
+    }
+    const bases = absent ? await mergeBases(ctx, commit.sha, tip) : [];
+    if (bases.length > 0) {
+      const since = new Set<string>();
+      for (const b of bases) for (const f of await differ(ctx, b, tip)) since.add(f);
+      files = files.filter((f) => since.has(f));
+    }
+    for (const later of inTip) {
+      if (files.length === 0 || !below.get(later.sha)?.has(commit.sha)) continue;
+      const placed = new Set(await differ(ctx, `${later.sha}^`, later.sha));
+      files = files.filter((f) => !placed.has(f));
+    }
+    if (files.length > 0) return { commit, files, absent, restorable };
   }
   return undefined;
+}
+
+/**
+ * Whether the files can be asked back as `altered.commit` has them, with the branch then ending merged: asked only of tips that
+ * did not part. Jig's commits are one line, no later run changed one of the files, the commit holds each, and the base changed
+ * none since Jig cut its commit `jig`, whatever the branch holds now: its history says, not the contents. Else no such advice.
+ */
+export async function canPutBack(ctx: JigCtx, base: string, jig: string, jigs: readonly JigCommit[], altered: Altered): Promise<boolean> {
+  const { commit, files } = altered;
+  if (!altered.restorable) return false;
+  for (const c of jigs) if (c.again && c.sha !== jig && (await differ(ctx, `${c.sha}^`, c.sha)).some((f) => files.includes(f))) return false;
+  // Along the base's own line: a branch merged into it from before an older change of the file is not a change of the base's.
+  if ((await out(ctx, ["rev-list", "-1", "--first-parent", `${jig}^..${base}`, "--", ...files])) !== "") return false;
+  return names(await out(ctx, ["ls-tree", "-r", "--name-only", "-z", commit.sha, "--", ...files])).length === files.length;
 }
 
 /**
