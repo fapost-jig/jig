@@ -5,6 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { rootedList } from "../src/core/context/files.ts";
+import { paths } from "../src/core/os/paths.ts";
 import { tmpDir } from "./helpers.ts";
 import { commitAll, coreCtx, git, repoOnce, writeFile } from "./kit.ts";
 
@@ -17,7 +18,8 @@ const repo = repoOnce("rooted-list", (t) => {
   return dir;
 });
 
-const read = (dir: string, filesArg: string): string => rootedList(coreCtx(dir), { filesArg, filesStdin: false }, () => Promise.resolve(""))[0].filesArg;
+// The root as `projectRoot` answers it, on Windows too.
+const read = (dir: string, filesArg: string): string => rootedList(coreCtx(paths.fromOs(dir)), { filesArg, filesStdin: false }, () => Promise.resolve(""))[0].filesArg;
 
 test("an absolute path, ./ and // read as the repository's path; a file's trailing slash goes and a folder's stays", (t) => {
   const dir = repo(t);
