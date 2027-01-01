@@ -708,7 +708,7 @@ Replace `README.md` with the actual paths you are investigating. Name the subcom
 its paths may be separated by spaces, as `jig verify --files` takes them. `jig context acknowledge` alone
 takes them comma-separated, so a pattern cannot record documents nobody opened. The paths are read as
 `jig verify --files` reads them: `./src/a.ts` and an absolute path inside the project mean `src/a.ts`, and a
-path outside the project is refused. To record documents you have
+path outside the project is refused. Write a folder with its slash, `src/sub/`: `src/sub` misses a document bound to `src/sub/**`. To record documents you have
 actually read, use `jig context acknowledge`; `jig context guard` checks that record and names
 why each document it still asks for is owed (`global`, `paths: skills/**`, `domains: knowledge`):
 

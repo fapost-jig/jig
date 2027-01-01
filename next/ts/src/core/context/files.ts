@@ -1,6 +1,6 @@
 // The paths a `jig context` call names. A document's `paths:` globs are matched against repository-relative paths, so a
 // file spelled another way (`./src/a.ts`, an absolute path) would bind nothing and `guard` would pass over its documents.
-// The paths are read as `jig verify` reads its own (core/verify/scope.ts, `rootRelative`).
+// The paths are read as `jig verify` reads its own (core/verify/scope.ts, `rootRelative`), but for a folder's trailing `/` (`one`).
 
 import type { JigCtx } from "../context.ts";
 import { isFileAt } from "../storage/knowledge.ts";

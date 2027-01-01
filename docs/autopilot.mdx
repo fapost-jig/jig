@@ -242,8 +242,8 @@ To see each step as it happens, run `jig monitor` in a terminal of your own
 ## Messages in Telegram
 
 With several runs going at once, the status page still needs you to look. Jig can tell you
-instead: when a run stops, ends, or — in a run [without stops](#without-stops) — approves its own
-design or decides something for you, a short message reaches your Telegram within seconds:
+instead: when a run stops, ends, or — in a run [without stops](#without-stops) — approves a
+design without you or decides something for you, a short message reaches your Telegram within seconds:
 
 ```
 ⏸ shop · fix-login-redirect
@@ -259,7 +259,7 @@ third is what the agent needs, chose, or how the run ended. The mark says which:
 | `⏸` | The run stopped and is waiting for your answer |
 | `⛔` | A run without stops stopped — nothing waits for you; it ends as a draft pull request, or with none when nothing was committed |
 | `✅` | The run ended: merged, not merged and why, pushed for your CI to land on the staging branch (`git.staging_land: external`, no pull request), or ready for your commit — with the number of small review findings still open (`2 open findings`) and of those left for later (`2 deferred findings`, listed in the pull request; a ship no longer files a task for them, so only a task an older Jig filed is named), and the pull request link, when there are any |
-| `🤖` | A run without stops approved its own design, or decided something for you |
+| `🤖` | A run without stops approved a design without you, or decided something for you |
 | `👤` | A person took a stopped run over; the message quotes their words |
 
 Nothing is sent when the run starts, moves to the next stage or fixes something: those need nothing
@@ -436,7 +436,7 @@ sends the design back.
 A return is written into the design before the author changes anything, so an interrupted run does
 not lose it. The author then revises the design, and a new fresh agent reads it. Every report stays
 in the design, word for word. After a second return, or when no fresh agent can start or its answer
-is lost, the run stops before any code is written; the author never approves its own design instead.
+is lost, the run stops and does not implement the design; the author never approves its own design instead.
 
 An approval covers only the version that was read: the design apart from the readers' reports, and
 for T4 the specification and the alternatives too. The agent compares that version before it records

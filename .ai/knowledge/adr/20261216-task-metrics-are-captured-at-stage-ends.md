@@ -84,9 +84,9 @@ What is not read while it exists is gone. The owner recommended keeping an extra
 - `.ai/runtime/` now holds a journal whose line format is an interface: `jig metrics` and the later items of
   spec `self-improvement` read it, and Jig UI reads `jig metrics --json`. A field is added compatibly; an
   incompatible change raises `v`.
-- Tasks run without autopilot get no stage times or tokens yet (filed: `metrics-attended-stages`); runs under
-  Codex get their tokens since `metrics-codex-tokens` (amendment below); CI, verify runs and who found a finding are filed too
-  (`metrics-forge-ci`, `metrics-verify-runs`, `metrics-finding-finder`).
+- Added since, each in an amendment below: stage times and tokens of tasks run without autopilot
+  (`metrics-attended-stages`), tokens of runs under Codex (`metrics-codex-tokens`), CI (`metrics-forge-ci`), verify runs
+  (`metrics-verify-runs`) and who found a finding (`metrics-finding-finder`).
 - The price table must be kept current by releases; an outdated one makes old and new costs equally wrong,
   never inconsistent, because cost is computed on read.
 - Reading Claude Code transcripts depends on their undocumented layout. When it changes, capture writes

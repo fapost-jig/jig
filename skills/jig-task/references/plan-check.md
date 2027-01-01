@@ -75,9 +75,7 @@ The same as for a plan, with these changes:
 - Two more questions, for a design only:
   5. **Transitions.** What happens to each external action and each recorded state on a failure
      midway, a retry, a cancel, a second run, and a setting changed while it runs — where the
-     document does not answer that. When the design adds a state, read its transition table
-     ([likely findings](likely-findings.md#a-new-state-the-transition-table)) row by row; a new
-     state with no table is a finding.
+     document does not answer that. A new state and its transition table belong to question 2.
   6. **Promises without a test.** Which written promise — in the document, an ADR, a `RULES.md`
      invariant, a port's contract — has no existing test, and none the design names (its *what can
      break* table), that would go red if it were broken.
@@ -171,8 +169,8 @@ Reader: jig-reviewer on <model>, fresh context.
 or `- No findings.` A change of approach that changes the class is a re-classification
 (`jig-task`), not a plan edit. The plan is not checked again after it is changed.
 
-Plan findings stay out of the findings ledger: the ledger is what review found, and the share of
-tasks whose first review found nothing blocking is read from it.
+Plan findings stay out of the findings ledger: it holds what was found in work already written, not
+in a plan.
 
 ## What the coordinator does with a design's findings
 
