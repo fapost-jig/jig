@@ -10,7 +10,7 @@ findings and broken checks while it writes. Done when: `jig metrics --json` answ
 of a week, and an edit with a type error is reported in the same turn.
 
 - [x] `task-metrics` — the extract journal and every metric of a task, read at the end of each stage; `jig metrics --json`
-- [ ] `past-findings-in-context` — `jig context --files` names what review already found in these files (after: `task-metrics` — it reads the journal)
+- [x] `past-findings-in-context` — `jig context --files` names what review already found in these files (after: `task-metrics` — it reads the journal)
 - [x] `check-on-edit` — after each edit, the project's own linter and type check run on that file and report to the agent at once
 - [ ] Record the boundary "Jig collects; analysis is a layer over it" in self-improvement (from metrics-db's set-aside)
 
@@ -25,8 +25,8 @@ to. Done when: a week's findings each carry a reason, and a T2 plan is checked b
 - [x] `JIG-28-exemplars-in-knowledge` — knowledge points at exemplary code in the project, and `jig context` gives it
 - [x] `JIG-33-trace-bug-to-task` — Trace a bug after merge: a fix records the task whose commit brought the mistake in, confirmed by the agent, or says "source unknown"
 - [ ] `lesson-into-jig` — A lesson's way into Jig: a gap in Jig found in a client project becomes a Jig task text with no code, paths or names, sent by the person (after: `missed-findings-review` — it finds the gap)
-- [ ] `rules-live-in-knowledge` — a rule about how the project works lives in knowledge, never in the runtime's private memory, and knowledge wins when they differ
-- [ ] `state-transition-inventory` — a change that adds a state or a way out of one lists, before code, every writer and reader of the fields that define it and what each action does to it; options name the state they add, the plan check and review check each row
+- [x] `rules-live-in-knowledge` — a rule about how the project works lives in knowledge, never in the runtime's private memory, and knowledge wins when they differ
+- [x] `state-transition-inventory` — a change that adds a state or a way out of one lists, before code, every writer and reader of the fields that define it and what each action does to it; options name the state they add, the plan check and review check each row
 
 ## Phase 3 — Prune and sum up
 
@@ -37,11 +37,11 @@ backed by repeats or a verdict.
 - [x] `JIG-39-compaction-signal` — before the next item, a session that wrote code itself and was compacted advises a fresh one; no counter (Set aside in spec.md)
 - [ ] `rule-to-check` — a rule broken again and checkable by a machine is proposed as a check (after: `missed-findings-review` — it extends its proposals)
 - [ ] `context-budget` — the size of `jig context` per stage, and rules that caught nothing, proposed for cutting (after: `task-metrics` — the size is one of its metrics)
-- [ ] `stuck-detection` — an agent going in circles stops early with the reason in words
+- [x] `stuck-detection` — an agent going in circles stops early with the reason in words
 - [ ] `improvement-hypotheses` — Hypotheses and verdicts: every rule, check and new step records its expected effect, judged after N tasks (after: `task-metrics` — verdicts read the numbers)
 - [ ] `jig-improve` — one skill runs all of the above and gives one report with proposals (after: `rule-to-check`; `context-budget`; `stuck-detection`; `improvement-hypotheses` — it runs them)
 - [x] `JIG-41-jig-bypass-signals` — `--help` answers for every command and `--files` takes a spaced list: the two things agents most often asked in a way Jig did not understand
-- [ ] `JIG-26-harness-evals-idea` — a changed instruction can be tried on past cases with known answers before it ships; no standing set of reference tasks (Set aside in spec.md)
+- [x] `JIG-26-harness-evals-idea` — a changed instruction can be tried on past cases with known answers before it ships; no standing set of reference tasks (Set aside in spec.md)
 
 ## Waves
 
