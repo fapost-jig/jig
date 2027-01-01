@@ -10,7 +10,6 @@ import path from "node:path";
 import { test } from "node:test";
 import { fixedClock } from "../src/core/clock.ts";
 import { recordTask } from "../src/core/metrics/derive.ts";
-import { roundSource } from "../src/core/metrics/marks.ts";
 import { metricsData, toJson } from "../src/core/metrics/report.ts";
 import { SCHEMA_VERSION, withStore } from "../src/core/metrics/store.ts";
 import { taskFindings } from "../src/core/task/findings.ts";
@@ -175,7 +174,7 @@ test("a purged task's finding rows carry the finder, the round and where each ca
   assert.deepEqual(
     rows.map((l) => ({ ...l, at: undefined })),
     [
-      { ...row, finding: "F1", severity: "P1", status: "fixed", where: "a.ts:1", summary: "first", date: "2026-11-27", finder: "review", finder_source: "the findings ledger", round: 1, round_source: "the autopilot journal" },
+      { ...row, finding: "F1", severity: "P1", status: "fixed", where: "a.ts:1", summary: "first", date: "2026-11-27", finder: "review", finder_source: "the findings ledger", round: 1, round_source: "the findings ledger" },
       { ...row, finding: "F2", severity: "P3", status: "open", where: null, summary: "second", date: "2026-11-27", finder: null, finder_source: REASONS.finderOld, round: null, round_source: REASONS.roundOld },
       { ...row, finding: "F3", severity: "P2", status: "closed", where: null, summary: "third", date: "2026-11-27", finder: null, finder_source: REASONS.finderNone, round: null, round_source: REASONS.roundNone },
     ],
@@ -192,13 +191,13 @@ test("a purged task's finding rows carry the finder, the round and where each ca
   assert.ok(cols.task.extra === null || !cols.task.extra.includes("by_severity"), String(cols.task.extra));
 });
 
-test("recordTask names the stage marks as the source of a round when the task had no run", async (t) => {
+test("recordTask names the findings ledger as the source of a round of a task with no run", async (t) => {
   const dir = closed(t);
   fs.rmSync(path.join(dir, LANDED_WS, "autopilot"));
   writeFile(dir, `${LANDED_WS}/stages`, tab(iso(0), "stage", "implement") + tab(iso(100), "stage", "review") + tab(iso(160), "end", ""));
   await recordTask(coreCtx(dir), "landed");
   const rows = storeLines(dir).filter((l) => l.kind === "finding");
-  assert.deepEqual(rows.filter((l) => l["round"] === 1).map((l) => [l["finding"], l["round_source"]]), [["F1", "the stage marks"]]);
+  assert.deepEqual(rows.filter((l) => l["round"] === 1).map((l) => [l["finding"], l["round_source"]]), [["F1", "the findings ledger"]]);
 });
 
 interface Findings {
@@ -285,7 +284,7 @@ test("jig metrics: a closed task's findings come from its rows in the store, the
   assert.deepEqual(f.by_severity, CLOSED_TASK.findings.by_severity);
 });
 
-test("without a run, the finder is the stage the stage marks have in progress and the round the reviews they entered; the source says so", async (t) => {
+test("without a run, the finder is the stage the stage marks have in progress and the round the reviews they entered", async (t) => {
   const dir = filed(t);
   const marks = (...events: Array<readonly [number, string, string]>): void => writeFile(dir, `${WS("T-1")}/stages`, events.map(([s, e, x]) => tab(iso(s), e, x)).join(""));
   const cases: Array<{ name: string; marks: Array<readonly [number, string, string]>; finder: string; round: string }> = [
@@ -300,11 +299,7 @@ test("without a run, the finder is the stage the stage marks have in progress an
     const f = lastFields(dir);
     assert.deepEqual([f[7], f[8]], [c.finder, c.round], c.name);
   }
-  const ctx = { root: dir, clock: { epoch: () => 0 } };
-  assert.equal(roundSource(ctx, "T-1"), "the stage marks");
-  // A run, once there is one, is the source; with neither the round is not known.
-  writeJournal(dir, "T-1", [[0, "start", "attended"]]);
-  assert.equal(roundSource(ctx, "T-1"), "the autopilot journal");
+  // With neither a run nor marks the round is not known.
   const bare = filed(t);
   await add(bare);
   assert.deepEqual([lastFields(bare)[7], lastFields(bare)[8]], ["", ""]);

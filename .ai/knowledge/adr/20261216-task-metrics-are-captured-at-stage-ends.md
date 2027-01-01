@@ -13,7 +13,7 @@ paths:
   - next/ts/src/core/housekeeping/ci-runs.ts
   - next/ts/src/core/housekeeping/housekeeping.ts
 summary: Why a task's time and tokens are captured at stage boundaries (an autopilot run's, or the stage marks context resolve writes for a task without one), kept in the clone's SQLite metrics store .ai/runtime/jig.db (amended from a JSON Lines journal, which is imported), and how jig metrics reads it.
-reviewed_at: 2027-01-01
+reviewed_at: 2027-01-02
 ---
 # A task's metrics are captured at the end of each stage into a local store (a journal, now the SQLite metrics store)
 
@@ -112,7 +112,8 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     `context_given`, `defect_link` with keys only, for the metric tasks of spec `metrics-db` to add columns.
     `task`, `stage` and `finding` keep a field with no column in `extra` (JSON), so nothing a writer passes is
     dropped. Every row has `at`; `housekeeping.extract_ttl` deletes rows by it.
-  - **The schema is numbered by `PRAGMA user_version`** (1 now), a contract for readers outside Jig. Migrations
+  - **The schema is numbered by `PRAGMA user_version`** (1 now), a contract for readers outside Jig
+    (no longer: amendment of 2027-01-02, task `JIG-44-metrics-contract-and-docs`, below). Migrations
     run forward on opening, never down; a database of a version this Jig does not know is not touched: a write
     is skipped with one line on stderr, `jig metrics` refuses, `jig context` names no past findings.
   - **Keys replace "the last line wins"**: a task by id, a stage by (task, stage, from, to), a finding by (task,
@@ -233,7 +234,7 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     `{"unavailable": "<why>"}`); a purge tried again reads the forge again and replaces it.
   - **In the store.** `deriveTask` reads that file into the task's `ci` (runs, reruns, red runs and jobs by name, run time,
     runner wait, the wall time CI was queued or running) and `pull_request` (opened, merged, and the seconds to each from the
-    task's first autopilot start) fields, which the `task` row keeps in its `extra`; the schema stays 1, no migration ran, and
+    task's first autopilot start (no longer: amendment of 2027-01-02, task `JIG-44-metrics-contract-and-docs`, below)) fields, which the `task` row keeps in its `extra`; the schema stays 1, no migration ran, and
     the `ci_run` table still holds keys only, for the migration the phase numbers together.
   - **The time split is not changed.** `seconds.waiting_ci` stays the agents' own waits for CI in the transcripts
     (`metrics-attended-stages`, above); the forge's CI time is `ci.wall_seconds`, which also covers CI after the run ended.
@@ -388,7 +389,8 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     `created_at`). Idle hours before a retry are in no time, as GitHub's rerun of a run is a new attempt; `red_runs` counts the
     stretches with a red job. Without `queued_duration` a job of a later stage counts from its pipeline's creation and can hold two
     stretches together.
-  - **Still not here.** The seconds of `pull_request` count from the first autopilot start (`metrics-forge-ci` F12 stays deferred: it is
+  - **Still not here.** The seconds of `pull_request` count from the first autopilot start (`metrics-forge-ci` F12 stays deferred
+    (no longer: amendment of 2027-01-02, task `JIG-44-metrics-contract-and-docs`, below): it is
     how the report derives a figure, not what is collected). Schema 1, no migration: the fields keep their shape in the task row's
     `extra`; `autopilot decide` recorded each choice.
 - **Amendment (2026-12-23, task `metrics-codex-executor-stage`): a stage another runtime's process did, and whose Codex logs.**
@@ -429,3 +431,15 @@ What is not read while it exists is gone. The owner recommended keeping an extra
 - **Amendment (2027-01-01, task `JIG-54-task-route-json`): the marks have one more reader.** `jig task list --json` reads them,
   with the autopilot journal, to say where a task stands on its route (`core/task/routejson.ts`); it writes none, and what is
   marked is unchanged.
+- **Amendment (2027-01-02, task `JIG-44-metrics-contract-and-docs`): the contract is `jig metrics --json`, not the database.**
+  - **The store is internal.** Tables, columns and the JSON in `extra` and `event.data` may change in any release, and
+    `PRAGMA user_version` speaks to Jig builds only. No `schemas/db.md` describes it. Data a reader misses is added to
+    `jig metrics --json` as a field (`schemas/json.md`). No reader of the database outside Jig is known, and seven of its
+    tables hold keys only, so a published layout would be a promise nobody asked for. Revisit when a named reader cannot be
+    served by a compatible addition to `--json`.
+  - **A task with no run counts its pull request's seconds from its first stage mark.** `pull_request.seconds_to_open` and
+    `seconds_to_merge` count from the first start of the run, and without a run from the first mark.
+  - **A known round comes from the findings ledger.** A finding row's `round_source` names the ledger that holds the round,
+    not the journal the round would be read from now.
+  - **A Codex stage has its own reason for the activity fields.** They are read from Claude Code's transcripts only, so the
+    `tokens_source` of a stretch read from Codex's logs is not given as the reason they are missing.

@@ -20,14 +20,10 @@ import type { RunEvent, Segment } from "./autopilot-journal.ts";
 import { windowFacts } from "./activity.ts";
 import { executorGap, stretchExecutors } from "./executor.ts";
 import { afterPrFields } from "./ships.ts";
-import { ensureClone, recordLines } from "./store.ts";
+import { MARKS_SOURCE, ensureClone, recordLines } from "./store.ts";
 
 /** The workspace file of the marks. */
 export const MARKS_FILE = "stages";
-/** What a `stage` row written for a mark says it came from. */
-export const MARKS_SOURCE = "stage marks";
-/** What a stage row of a run says it came from. */
-export const RUN_SOURCE = "autopilot journal";
 
 /** Every terminated line of the task's marks that has a time; a `start` is not asked for, since a task with no run has none. */
 export function readMarks(ctx: Pick<JigCtx, "root">, id: string): RunEvent[] {
@@ -75,12 +71,6 @@ export function stageTrail(ctx: Pick<JigCtx, "root">, id: string): RunEvent[] {
   if (allRuns(readAutopilotJournal(ctx, id)).length === 0) return record;
   const marks = readMarks(ctx, id);
   return [...marks.slice(0, marks.length - marksAfterRun(ctx, id).length), ...record];
-}
-
-/** Where the review round of a finding recorded now comes from: the run's journal when the task has one, else the marks. */
-export function roundSource(ctx: Pick<JigCtx, "root">, id: string): string {
-  if (lastRun(readAutopilotJournal(ctx, id)).length === 0) return "the stage marks";
-  return marksAfterRun(ctx, id).length > 0 ? "the autopilot journal and the stage marks" : "the autopilot journal";
 }
 
 /**

@@ -193,29 +193,33 @@ test("the report: totals, by model, by day, the tasks' share by the day a stage 
   const ctx = ctxOf(s.dir, "2026-11-27T14:00:00Z", env(s));
   await captureSpend(ctx);
   const spend = spendData(ctx) as Record<string, unknown>;
-  const by = spend["by_day"] as Array<Record<string, unknown>>;
-  assert.deepEqual([spend["runtimes"], spend["from"], spend["to"], spend["days"], spend["captured_at"]], [["claude-code"], D1, D2, 2, "2026-11-27T14:00:00Z"]);
-  assert.equal(typeof spend["source"], "string");
-  assert.equal(spend["tokens_total"], 7.1e6);
-  assert.equal(spend["cost_usd"], 15);
-  assert.deepEqual(spend["models"], { "claude-sonnet-5-5": { tokens_total: 7.1e6, cost_usd: 15 } });
+  // The whole answer: a key renamed, added or dropped is a change of `jig metrics --json`.
+  const sonnet = (tokens_total: number, cost_usd: number): Record<string, unknown> => ({ "claude-sonnet-5-5": { tokens_total, cost_usd } });
+  const at = "2026-11-27T14:00:00Z";
   // The stage of T-live over midnight goes whole to the day it ended in (day two), the T-old stage is of no recorded day, and a
   // stage with no tokens is counted, not guessed.
-  assert.equal(spend["tasks_cost_usd"], 7);
-  assert.equal(spend["stages_unknown"], 1);
-  assert.equal(spend["unattributed_cost_usd"], 8);
-  assert.equal(spend["unattributed_share"], round6(8 / 15));
-  assert.deepEqual(spend["missing"], {});
-  assert.deepEqual(
-    by.map((d) => [d["day"], d["tokens_total"], d["cost_usd"], d["tasks_closed"], d["tasks_cost_usd"], d["stages_unknown"], d["unattributed_cost_usd"], d["unattributed_share"], d["final"], d["partial"]]),
-    [
-      [D1, 1e6, 2, [], 0, 0, 2, 1, true, true],
-      [D2, 6.1e6, 13, ["T-store"], 7, 1, 6, round6(6 / 13), false, false],
+  assert.deepEqual(spend, {
+    runtimes: ["claude-code"],
+    source: "Claude Code transcripts of this project's folders (checkout, worktrees, task worktrees), recorded by housekeeping once a day",
+    from: D1,
+    to: D2,
+    days: 2,
+    captured_at: at,
+    tokens: [{ model: "claude-sonnet-5-5", speed: "standard", messages: 8, input: 7e6, output: 1e5, cache_read: 0, cache_write_5m: 0, cache_write_1h: 0 }],
+    tokens_total: 7.1e6,
+    cost_usd: 15,
+    cost_note: null,
+    tasks_cost_usd: 7,
+    stages_unknown: 1,
+    unattributed_cost_usd: 8,
+    unattributed_share: round6(8 / 15),
+    models: sonnet(7.1e6, 15),
+    by_day: [
+      { day: D1, models: sonnet(1e6, 2), tokens_total: 1e6, cost_usd: 2, final: true, partial: true, captured_at: at, tasks_closed: [], tasks_cost_usd: 0, stages_unknown: 0, unattributed_cost_usd: 2, unattributed_share: 1 },
+      { day: D2, models: sonnet(6.1e6, 13), tokens_total: 6.1e6, cost_usd: 13, final: false, partial: false, captured_at: at, tasks_closed: ["T-store"], tasks_cost_usd: 7, stages_unknown: 1, unattributed_cost_usd: 6, unattributed_share: round6(6 / 13) },
     ],
-  );
-  assert.deepEqual(by[1]?.["models"], { "claude-sonnet-5-5": { tokens_total: 6.1e6, cost_usd: 13 } });
-  const total = spend["tokens"] as Array<Record<string, number>>;
-  assert.deepEqual([total.length, total[0]?.["messages"], total[0]?.["input"], total[0]?.["output"]], [1, 8, 7e6, 1e5]);
+    missing: {},
+  });
   // `since` leaves the days from it on, and their share of the tasks.
   const since = spendData(ctx, D2) as Record<string, unknown>;
   assert.deepEqual([since["from"], since["days"], since["cost_usd"], since["tasks_cost_usd"], since["unattributed_cost_usd"]], [D2, 1, 13, 7, 6]);
@@ -293,6 +297,7 @@ test("the report is made of the store alone: the spend of `--json` and a line fo
   const data = await metricsData(coreCtx(s.dir, { env: env(s) }), {});
   const spend = (JSON.parse(toJson(data)) as { spend: Record<string, unknown> }).spend;
   assert.deepEqual([spend["days"], spend["cost_usd"], spend["unattributed_cost_usd"]], [2, 15, 8]);
+  assert.deepEqual(spend["missing"], {}, "a report that read a transcript again would say it found none");
   assert.match(metricsText(data), /^spend: \$15\.00 over 2 day\(s\) 2026-11-26\.\.2026-11-27, tasks \$7\.00, outside tasks \$8\.00 \(53%\)$/m);
   assert.match(await textOf(project(t)), /^spend: not recorded yet/m);
 });

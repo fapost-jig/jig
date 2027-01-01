@@ -17,7 +17,7 @@ workspace has no ledger; report its findings in the conversation as before.
 .ai/scripts/jig task findings --deferred   # every task's deferred findings, for the sweep
 ```
 
-A finding that came from elsewhere names its finder (`--found-by verify|ci|pull-request|after-merge`); without it Jig takes it from the autopilot stage the task is in, else leaves it unknown.
+A finding that came from elsewhere names its finder (`--found-by verify|ci|pull-request|after-merge`); without it Jig takes it from the stage in progress in the task's autopilot run or stage marks, else leaves it unknown.
 
 ## Severity
 

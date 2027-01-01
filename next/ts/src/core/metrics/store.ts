@@ -33,6 +33,10 @@ export interface JournalLine {
 
 /** The store's path relative to the clone root, as `jig metrics --json` names it. */
 export const STORE_REL = ".ai/runtime/jig.db";
+/** What a `stage` row written for a stage mark says in `source`. */
+export const MARKS_SOURCE = "stage marks";
+/** What a `stage` row of an autopilot run says in `source`. */
+export const RUN_SOURCE = "autopilot journal";
 /** The schema this code reads and writes; the database says its own in `PRAGMA user_version`. */
 export const SCHEMA_VERSION = 1;
 /** The version of a journal line, which the import reads. */

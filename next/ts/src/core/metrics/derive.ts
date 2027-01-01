@@ -12,9 +12,10 @@ import { gateQuestionCount } from "../task/artifact.ts";
 import { routeDepth, stateGet, workspaceDir } from "../task/read.ts";
 import { routeStages } from "../task/route.ts";
 import { gateState } from "../task/show.ts";
+import { activityWhy } from "./activity.ts";
 import { firstStart, lastRun, reviewRounds, runFacts, segments } from "./autopilot-journal.ts";
 import { CHANGE_FILE } from "./capture.ts";
-import { MARKS_SOURCE, RUN_SOURCE, markFacts, marksAfterRun, roundSource } from "./marks.ts";
+import { markFacts, marksAfterRun, readMarks } from "./marks.ts";
 import { changeSize } from "../measure/change.ts";
 import { readCiRuns } from "./ci-runs.ts";
 import type { Ci, PullRequest } from "./ci-runs.ts";
@@ -22,7 +23,7 @@ import { firstReviewWhy, readExternalReview } from "./external-review.ts";
 import type { ExternalReview } from "./external-review.ts";
 import { readLedger } from "./ledger.ts";
 import type { LedgerLine } from "./ledger.ts";
-import { ensureClone, readStageLines, recordLines } from "./store.ts";
+import { MARKS_SOURCE, RUN_SOURCE, ensureClone, readStageLines, recordLines } from "./store.ts";
 import type { JournalLine } from "./store.ts";
 import { PICKUP_SOURCE_PREFIX, addTokens } from "./transcripts.ts";
 import type { TokenRow } from "./transcripts.ts";
@@ -58,7 +59,7 @@ function sumKept(rows: readonly JournalLine[], key: string): { seconds: number |
   let total = 0;
   for (const l of rows) {
     const n = l[key];
-    if (typeof n !== "number") return { seconds: null, why: key in l && typeof l["tokens_source"] === "string" ? l["tokens_source"] : "not recorded" };
+    if (typeof n !== "number") return { seconds: null, why: activityWhy(l, key) };
     total += n;
   }
   return { seconds: total, why: "claude-code transcripts" };
@@ -98,9 +99,9 @@ const sinceStart = (from: string, to: string, before: string): { value: number }
 
 /**
  * `ci` and `pull_request` of a task from the `ci-runs` file housekeeping keeps (never from the forge here). The pull request's
- * seconds count from the first start of the task's autopilot journal. `seconds.waiting_ci` is not taken from here: it is the agents'
- * own waits for CI that the transcripts show, a part of the time split; the forge's whole CI time is `ci.wall_seconds`. A fact the
- * file does not hold is null, with its reason in `missing`.
+ * seconds count from the first start of the task's autopilot journal, and without one from its first stage mark.
+ * `seconds.waiting_ci` is not taken from here: it is the agents' own waits for CI that the transcripts show, a part of the time
+ * split; the forge's whole CI time is `ci.wall_seconds`. A fact the file does not hold is null, with its reason in `missing`.
  */
 function ciFields(ctx: JigCtx, id: string, prUrl: string, missing: Record<string, string>): CiFields {
   const out: CiFields = { ci: null, pull_request: null };
@@ -113,7 +114,9 @@ function ciFields(ctx: JigCtx, id: string, prUrl: string, missing: Record<string
   const kept = readCiRuns(workspaceDir(ctx, id));
   if (kept === undefined) return reasons("read from the forge when housekeeping files the closed task");
   if ("unavailable" in kept) return reasons(kept.unavailable);
-  const first = firstStart(readAutopilotJournal(ctx, id));
+  const started = firstStart(readAutopilotJournal(ctx, id));
+  const first = started ?? readMarks(ctx, id)[0]?.at;
+  const from = started === undefined ? "the task's first stage mark" : "the task's first autopilot run started";
   const pr = kept.pull_request;
   if ("unavailable" in pr) missing["pull_request"] = pr.unavailable;
   else {
@@ -122,7 +125,7 @@ function ciFields(ctx: JigCtx, id: string, prUrl: string, missing: Record<string
       if (to === null) why = notYet;
       else if (first === undefined) why = "the task has no autopilot run to count from";
       else {
-        const s = sinceStart(first, to, `the pull request was ${key === "seconds_to_open" ? "opened" : "merged"} before the task's first autopilot run started`);
+        const s = sinceStart(first, to, `the pull request was ${key === "seconds_to_open" ? "opened" : "merged"} before ${from}`);
         if ("value" in s) return s.value;
         why = s.why;
       }
@@ -260,18 +263,15 @@ export function sumStageTokens(lines: readonly JournalLine[]): { tokens: TokenRo
   return { tokens: addTokens(lists), why: null };
 }
 
-/**
- * The finder and the round of a ledger line for its `finding` row, each with where it came from, or why it is not known. The round
- * came from the stage marks (`roundFrom`) when the task had no run.
- */
-export function finderFields(f: LedgerLine, roundFrom = "the autopilot journal"): Fields {
+/** The finder and the round of a ledger line for its `finding` row, each with where it came from, or why it is not known. */
+export function finderFields(f: LedgerLine): Fields {
   const round = f.round === "" ? Number.NaN : Number(f.round);
   const known = Number.isInteger(round);
   return {
     finder: f.finder === "" ? null : f.finder,
     finder_source: f.finder !== "" ? "the findings ledger" : f.kept ? FINDER_WHY.none : FINDER_WHY.old,
     round: known ? round : null,
-    round_source: known ? roundFrom : f.kept ? ROUND_WHY.none : ROUND_WHY.old,
+    round_source: known ? "the findings ledger" : f.kept ? ROUND_WHY.none : ROUND_WHY.old,
   };
 }
 
@@ -301,7 +301,7 @@ export async function recordTask(ctx: JigCtx, id: string, err?: (text: string) =
             summary: f.summary,
             date: f.date === "" ? null : f.date,
             reason: f.reason === "" ? null : f.reason,
-            ...finderFields(f, roundSource(ctx, id)),
+            ...finderFields(f),
           },
         })),
       ],

@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fixedClock } from "../src/core/clock.ts";
 import { afterPr, causeOf, recordShip, shipsOut } from "../src/core/metrics/ships.ts";
 import type { ShipFacts } from "../src/core/metrics/ships.ts";
-import { readEventLines, recordLines, storePath } from "../src/core/metrics/store.ts";
+import { MARKS_SOURCE, readEventLines, recordLines, storePath } from "../src/core/metrics/store.ts";
 import type { JournalLine } from "../src/core/metrics/store.ts";
 import { PICKUP_SOURCE_PREFIX } from "../src/core/metrics/transcripts.ts";
 import { coreCtx, git, repoOnce, writeFile } from "./kit.ts";
@@ -167,7 +167,7 @@ test("afterPr: a stretch after the ship the capture could not split makes the to
 test("afterPr: a stretch closed while the first ship ran (the stage marks' end at its commit) is before the pull request, and one after it is not", () => {
   // The first ship began at 95 and ended at 100; the marks' end at its commit closed a stretch at 97 that could not see the ship's line.
   const ships = [ship(1, 100), ship(2, 300)];
-  let r = afterPr([stage(0, 97, million({}), { source: "stage marks" }), stage(150, 300, million({}), { tokens_after_pr: million({}), source: "stage marks" })], ships, null, 4);
+  let r = afterPr([stage(0, 97, million({}), { source: MARKS_SOURCE }), stage(150, 300, million({}), { tokens_after_pr: million({}), source: MARKS_SOURCE })], ships, null, 4);
   assert.deepEqual(r.value?.["tokens"], million({}));
   assert.equal(r.missing["after_pr.tokens"], undefined);
   // The same stretch with no split ending after the first ship ended is still unknown.
@@ -180,18 +180,18 @@ test("afterPr: a ship repeated after a red CI with no stretch open when it began
   // (from 295) was in no stretch, because the second ship's end follows an end and closes nothing.
   const why = "a later ship began outside every captured stretch, so the work after the first ship is not known";
   const ships = [ship(1, 100, { outcome: "not-merged", code: "ci-red" }), ship(2, 300, { outcome: "merged", cause: "ci", cause_code: "ci-red" })];
-  let r = afterPr([stage(0, 97, million({}), { source: "stage marks" })], ships, null, 2);
+  let r = afterPr([stage(0, 97, million({}), { source: MARKS_SOURCE })], ships, null, 2);
   assert.deepEqual(r.missing, { "after_pr.seconds_before": "the task has no autopilot run", "after_pr.tokens": why, "after_pr.cost_usd": why });
   // The times stay known; every number of the tokens is null.
   assert.deepEqual(r.value, { from: iso(95), merged: iso(300), seconds_before: null, seconds: 205, tokens: null, tokens_total: null, cost_usd: null, cost_before_usd: null, cost_share: null });
   // A stage entered for the fix opens a stretch the second ship's end closes: the work is known again.
-  const fix = stage(150, 297, million({}), { tokens_after_pr: million({}), source: "stage marks" });
-  r = afterPr([stage(0, 97, million({}), { source: "stage marks" }), fix], ships, null, 4);
+  const fix = stage(150, 297, million({}), { tokens_after_pr: million({}), source: MARKS_SOURCE });
+  r = afterPr([stage(0, 97, million({}), { source: MARKS_SOURCE }), fix], ships, null, 4);
   assert.deepEqual(r.value?.["tokens"], million({}));
   assert.equal(r.missing["after_pr.tokens"], undefined);
   // Every later ship needs its stretch: a third ship with one does not make up for the second without.
   const three = [ship(1, 100, { outcome: "not-merged", code: "ci-red" }), ship(2, 200, { outcome: "not-merged", code: "ci-red", cause: "ci", cause_code: "ci-red" }), ship(3, 300, { outcome: "merged", cause: "ci", cause_code: "ci-red" })];
-  r = afterPr([stage(0, 97, million({}), { source: "stage marks" }), stage(250, 297, million({}), { tokens_after_pr: million({}), source: "stage marks" })], three, null, 4);
+  r = afterPr([stage(0, 97, million({}), { source: MARKS_SOURCE }), stage(250, 297, million({}), { tokens_after_pr: million({}), source: MARKS_SOURCE })], three, null, 4);
   assert.equal(r.value?.["tokens"], null);
   assert.equal(r.missing["after_pr.tokens"], why);
   // After a run's own stretch the work between the ships is the coordinator's, which after_pr leaves out: still a measured zero.

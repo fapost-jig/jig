@@ -87,3 +87,23 @@ test("a task's CI and pull request times are read from the ci-runs file, counted
   const never = await get(dir);
   assert.equal(missingOf(never)["pull_request.seconds_to_open"], "the task has no autopilot run to count from");
 });
+
+test("the pull request's seconds of a task with no run count from its first stage mark; a run, when there is one, from its start", async (t: TestContext) => {
+  const dir = landed(t);
+  writeFile(dir, `${WS}/stages`, `${tab(iso(0), "stage", "implement")}${tab(iso(10800), "end", "")}`);
+  const pull = (opened: string, merged: string): void => writeFile(dir, `${WS}/ci-runs`, `${JSON.stringify({ pull_request: { forge: "github", opened, merged }, ci: { unavailable: "no run" }, windows: [] })}\n`);
+  const seconds = async (): Promise<unknown[]> => {
+    const task = await get(dir);
+    const pr = task["pull_request"] as Record<string, unknown>;
+    return [pr["seconds_to_open"], pr["seconds_to_merge"], missingOf(task)["pull_request.seconds_to_open"]];
+  };
+
+  pull(iso(7200), iso(14400));
+  assert.deepEqual(await seconds(), [7200, 14400, undefined]);
+  pull(iso(-60), iso(14400));
+  assert.deepEqual(await seconds(), [null, 14400, "the pull request was opened before the task's first stage mark"]);
+  // A mark made before `autopilot start` does not move the count of a task that has a run.
+  writeFile(dir, `${WS}/autopilot`, `${tab(iso(3600), "start", "attended")}${tab(iso(10800), "end", "done")}`);
+  pull(iso(7200), iso(14400));
+  assert.deepEqual(await seconds(), [3600, 10800, undefined]);
+});
