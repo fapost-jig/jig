@@ -7,18 +7,17 @@ import { test } from "node:test";
 import { Hist, has, lacks } from "./promote-kit.ts";
 import { BRANCH, FROM, LABEL, carry, manifestText, merging } from "./upgrade-kit.ts";
 import { git } from "./kit.ts";
+import { AGAIN, BUNDLE } from "./upgrade-accept-kit.ts";
 
-const BUNDLE = ".ai/scripts/jig";
 const made = (body: string): Record<string, string> => ({ ".ai/manifest": manifestText(LABEL, "copy", [`abc ${BUNDLE}`]), [BUNDLE]: body });
-const again = `Upgrade Jig ${LABEL} -> ${LABEL}`;
 
 test("merged later runs of Jig that disagree are refused without a command to put the file back", async (t) => {
   const { dir, gh } = merging(t, "pr");
   new Hist("none")
     .exists("main")
     .commit("first", `Upgrade Jig ${FROM} -> ${LABEL}`, made("jig\n"), { from: "main" })
-    .commit("two", again, made("jig two\n"), { from: "first" })
-    .commit("three", again, made("jig three\n"), { from: "first" })
+    .commit("two", AGAIN, made("jig two\n"), { from: "first" })
+    .commit("three", AGAIN, made("jig three\n"), { from: "first" })
     .commit(BRANCH, "pull them together", made("jig three\n"), { from: "two", merge: ["three"] })
     .apply(dir);
   const { refusal } = await carry(dir, { gh, accept: git(dir, "rev-parse", BRANCH).trim() });

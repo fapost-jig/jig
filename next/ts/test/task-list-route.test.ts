@@ -80,7 +80,10 @@ test("a journal whose last line is half written, or empty, leaves the list whole
   const dir = project(t);
   task(dir, "half", { class: "T1", branch: "task/half", autopilot: "on" }, `${at(1, "start", "attended")}${at(2, "stage", "analyze")}2026-10-02T09:03:00Z\tstage\timplement`);
   task(dir, "empty", { class: "T1", branch: "task/empty", autopilot: "on" }, "");
+  // A stage line with no name is of a damaged file: it is no stage, and the last named one stays where the task stands.
+  task(dir, "unnamed", { class: "T1", branch: "task/unnamed", autopilot: "on" }, `${at(1, "start", "attended")}${at(2, "stage", "analyze")}${at(3, "stage")}`);
   const rows = await list(dir);
+  assert.equal(states(rows.get("unnamed")), "analyze:current implement:ahead verify:ahead consolidate:ahead = analyze");
   // The older reader of `autopilot.stage` takes the half line; the trail of the route does not.
   assert.equal(rows.get("half")?.autopilot?.stage, "implement");
   assert.equal(rows.get("half")?.route?.current, "analyze");

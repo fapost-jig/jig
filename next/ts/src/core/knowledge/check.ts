@@ -239,15 +239,15 @@ function checkSource(st: State, rel: string, type: string, status: string, src: 
  * not indented by two spaces, a comment between them. Await `prepareDocuments` first.
  */
 export function exemplarsListProblem(ctx: Pick<JigCtx, "root">, d: Doc): string {
+  const unreadable = "exemplars: expected a list of paths, each on its own line as '  - <path>' under 'exemplars:' (or 'exemplars: []'), with no comment, blank line or single quotes among them";
+  const data = documentFrontmatter(ctx, d.rel)?.data ?? {};
   const line = d.block.split("\n").find((l) => l.startsWith("exemplars:"));
-  if (line === undefined) return "";
+  // `exemplars :` and a quoted key are the field to YAML and nothing to the line reader, which would add a second one.
+  if (line === undefined) return "exemplars" in data ? unreadable : "";
   const read = nonEmpty(fmList(d, "exemplars"));
-  const yaml = list(documentFrontmatter(ctx, d.rel)?.data ?? {}, "exemplars");
+  const yaml = list(data, "exemplars");
   const empty = /^\[\s*\]\s*(#.*)?$/.test(line.slice("exemplars:".length).trim());
-  if ((read.length === 0 && !empty) || read.join("\n") !== yaml.join("\n")) {
-    return "exemplars: expected a list of paths, each on its own line as '  - <path>' under 'exemplars:' (or 'exemplars: []'), with no comment, blank line or single quotes among them";
-  }
-  return "";
+  return (read.length === 0 && !empty) || read.join("\n") !== yaml.join("\n") ? unreadable : "";
 }
 
 /** Whether `path` is a file of the repository with exactly this case (`repo`, from `repoFiles`), there now and no symlink. */

@@ -66,13 +66,14 @@ function ruleRows(ctx: JigCtx, required: readonly Row[], stage: string): Row[] {
 
 /**
  * The list for task `id`'s whole change, whatever files a call was narrowed to, in the checkout <dir> that holds it. What
- * resolving warns about (a document that cannot be read is not in the list) goes to `warn`.
+ * resolving warns about (a document that cannot be read is not in the list) goes to `warn`; that the round's branch was
+ * rewritten goes to `floor`, which a caller that has said it already gives as silent.
  */
-export async function unreadRulesText(caller: JigCtx, id: string, stage: string, dir: string, warn: (text: string) => void): Promise<string> {
+export async function unreadRulesText(caller: JigCtx, id: string, stage: string, dir: string, warn: (text: string) => void, floor: (text: string) => void = warn): Promise<string> {
   const ctx = { ...caller, root: dir };
   const where = paths.same(dir, caller.root) ? "" : dir;
   const out: Output = { out: () => undefined, err: warn };
-  const s = await diffSelectors(ctx, id, stage, out);
+  const s = await diffSelectors(ctx, id, stage, { out: out.out, err: floor });
   const tracked = ruleRows(ctx, await requiredRows(ctx, s, out), stage);
   const rows = (await acknowledgements(ctx, s, tracked)).sort((a, b) => byteCompare(a.path, b.path));
   return rulesText(rows.length, unreadRules(rows), id, stage, where);

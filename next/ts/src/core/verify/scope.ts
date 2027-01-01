@@ -130,7 +130,7 @@ export async function shortRev(ctx: JigCtx, rev: string): Promise<string> {
  * collapsed, a trailing `/` dropped, an absolute path inside the project made relative; "" for a blank one. A path outside
  * the project, with a `..` segment, or naming the root is refused.
  */
-export function rootRelative(ctx: JigCtx, rawLine: string, who: string): string {
+export function rootRelative(ctx: Pick<JigCtx, "root">, rawLine: string, who: string): string {
   const rootMsg = `${who}: --files names the project root; name files or a directory inside it`;
   const root = ctx.root.endsWith("/") ? ctx.root.slice(0, -1) : ctx.root;
   const rootP = vfs.physicalDir(ctx.root) ?? "";

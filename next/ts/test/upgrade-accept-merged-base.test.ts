@@ -6,10 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { has, lacks } from "./promote-kit.ts";
 import { BRANCH, FROM, LABEL, branchOn, carry, manifestText, merging, personCommit } from "./upgrade-kit.ts";
-
-const BUNDLE = ".ai/scripts/jig";
-const OTHER = ".ai/templates/AGENTS.md";
-const listing = (...paths: string[]): string => manifestText(LABEL, "copy", paths.map((p) => `abc ${p}`));
+import { AGAIN, BUNDLE, OTHER, listing } from "./upgrade-accept-kit.ts";
 
 test("the base's change of a Jig file, merged before a later run, is refused without advice to put it back", async (t) => {
   const { dir, gh } = merging(t, "pr");
@@ -17,7 +14,7 @@ test("the base's change of a Jig file, merged before a later run, is refused wit
   branchOn(dir, BRANCH, { files: { ".ai/manifest": listing(BUNDLE), [BUNDLE]: "jig\n" } });
   personCommit(dir, "main", { message: "a fix of jig on main", files: { [BUNDLE]: "fixed on main\n" } });
   personCommit(dir, BRANCH, { message: "merge main", files: { [BUNDLE]: "fixed on main\n" }, merge: "main" });
-  const tip = personCommit(dir, BRANCH, { message: `Upgrade Jig ${LABEL} -> ${LABEL}`, files: { ".ai/manifest": listing(BUNDLE, OTHER), [OTHER]: "placed\n" } });
+  const tip = personCommit(dir, BRANCH, { message: AGAIN, files: { ".ai/manifest": listing(BUNDLE, OTHER), [OTHER]: "placed\n" } });
   const { refusal } = await carry(dir, { gh, accept: tip });
   assert.equal(refusal?.code, "branch-has-other-commits");
   const said = refusal?.message ?? "";

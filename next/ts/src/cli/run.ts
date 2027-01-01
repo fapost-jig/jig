@@ -15,10 +15,7 @@ import { versionJson } from "../core/release.ts";
 import { KEY_LISTS } from "../core/config/registry.ts";
 import { USAGE_BODY } from "../core/usage.ts";
 import { commandHelp } from "../core/help.ts";
-import { fileWords } from "../core/filewords.ts";
-import { isDirectory } from "../core/storage/checkout.ts";
-import { exists } from "../core/storage/owntree.ts";
-import { notInIndex } from "../core/git/read.ts";
+import { joinedFiles } from "../core/filelist.ts";
 import { findScriptsLib, loadedVersion } from "../core/storage/framework.ts";
 import type { LocalKeyLists } from "../core/storage/framework.ts";
 import { isInitialised, projectRoot, revisionAt } from "../core/storage/project.ts";
@@ -307,34 +304,6 @@ async function hookPayload(opts: RunOpts): Promise<string> {
 }
 
 /**
- * The words with each spaced `--files` list joined (core/filewords.ts). The lists are relative to the repository's root; a
- * word is looked for there and from the working directory.
- */
-async function joinedFiles(opts: RunOpts, cmd: string, args: readonly string[]): Promise<string[]> {
-  if (!args.includes("--files")) return [...args];
-  const root = await projectRoot(startCtx(opts), opts.cwd);
-  const at = (base: string, word: string): string => {
-    const w = paths.fromOs(word);
-    return paths.isAbsolute(w) ? w : paths.join(base, w);
-  };
-  const bases = root === undefined ? [opts.cwd] : [opts.cwd, root];
-  const missing: string[] = [];
-  const words = fileWords(
-    cmd,
-    args,
-    (word) => bases.some((b) => isDirectory(at(b, word))),
-    (word) => root !== undefined && exists(at(opts.cwd, word)) && !exists(at(root, word)),
-    (word) => {
-      if (root !== undefined && !exists(at(root, word))) missing.push(word);
-    },
-  );
-  // A mistyped subcommand or flag is read as a path, so the words nothing answers to are named.
-  const unknown = root === undefined || missing.length === 0 ? [] : await notInIndex(startCtx(opts), root, missing);
-  if (unknown.length > 0) opts.io.err(`jig: note: --files: no file here and not in git's index, read as a path: ${unknown.join(", ")}\n`);
-  return words;
-}
-
-/**
  * Runs one command line; returns the exit status. The status page's redraws the command asked for are drawn when it
  * ended (core/status/status.ts, `pageEnd`), in the repository it ran in.
  */
@@ -387,7 +356,7 @@ async function runCommand(opts: RunOpts): Promise<number> {
   // Once, here, so that the command and whatever records it are given the same words.
   let rest: string[];
   try {
-    rest = await joinedFiles(opts, cmd, given);
+    rest = given.includes("--files") ? await joinedFiles(startCtx(opts), opts.cwd, cmd, given, (text) => opts.io.err(text)) : given;
   } catch (e) {
     const err = e instanceof JigError ? e : new JigError("failed", e instanceof Error ? e.message : String(e));
     io.err(`jig: error: ${err.message}\n`);

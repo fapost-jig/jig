@@ -42,7 +42,7 @@ export async function contextGate(ctx: JigCtx, id: string, err: Say): Promise<vo
   const head = `context: ${owed.length} of ${rows.length} document(s) the task's change binds are not acknowledged`;
   const list = owed.map((r) => `  ${r.path}  (${r.reason}${r.ack === "stale" ? "; changed since it was acknowledged" : ""})\n`).join("");
   const how =
-    `read them, then: jig context acknowledge --task ${id} --stage implement --files <list>\n` +
+    `read them, then: jig context acknowledge --task ${id} --stage <your stage> --files <list>\n` +
     `(jig context guard --task ${id} --stage implement, run in ${dir}, shows the same)`;
   if (refuses) throw die(`task set: ${head}:\n${list}${how}`);
   warn(err, `task set: ${head}; ${why}:\n${list}${how}`);
