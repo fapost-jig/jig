@@ -68,7 +68,7 @@ function unattended(ctx: JigCtx): boolean {
 }
 
 /** `spec_ship_git`: the level, the key it came from, and whether it is a level at all. */
-function shipGit(ctx: JigCtx): { level: string; key: string; ok: boolean } {
+export function shipGit(ctx: JigCtx): { level: string; key: string; ok: boolean } {
   if (unattended(ctx)) {
     const ap = cfg(ctx, ctx.keys, "autopilot.git", "");
     if (ap !== "") return { level: ap, key: "autopilot.git", ok: LEVELS.includes(ap) };
@@ -237,7 +237,7 @@ async function finalRaises(ctx: JigCtx, def: string): Promise<boolean> {
 }
 
 /** `spec_unchecked_items`: each unchecked roadmap item that is real work, not `fog:` and not a `<placeholder>`. */
-function uncheckedItems(roadmap: string): string[] {
+export function uncheckedItems(roadmap: string): string[] {
   const item = new RegExp(`^${SP}*[-*]${SP}+\\[ \\]`);
   const prefix = new RegExp(`^${SP}*[-*]${SP}+\\[ \\]${SP}*`);
   const items: string[] = [];
@@ -250,10 +250,9 @@ function uncheckedItems(roadmap: string): string[] {
 }
 
 /** `spec_ship_final_ready <id> <branch> <default> <src>`: what still stands in the way of merging the epic, or "". */
-async function finalReady(r: Run, id: string, branch: string, def: string, src: string): Promise<string> {
-  const { ctx } = r;
-  await r.forge.fetchBranches(WHO, [def]);
-  const start = await freshBaseRef(ctx, def, WHO, (t) => r.out.err(t));
+export async function finalReady(ctx: JigCtx, forge: Forge, err: (t: string) => void, id: string, branch: string, def: string, src: string): Promise<string> {
+  await forge.fetchBranches(WHO, [def]);
+  const start = await freshBaseRef(ctx, def, WHO, err);
   if (start !== "HEAD" && !(await isAncestor(ctx, start, "HEAD"))) return `${branch} does not contain the latest ${def}`;
   if (exists(paths.join(specsDir(ctx.root), id))) return `the spec ${id} is on disk again`;
   const items = uncheckedItems((await showPath(ctx, src, `${AI_DIR}/specs/${id}/roadmap.md`)) ?? "");
@@ -261,6 +260,48 @@ async function finalReady(r: Run, id: string, branch: string, def: string, src: 
   const tasks = await unmergedTasks(ctx, branch);
   if (tasks.length > 0) return `task(s) cut from ${branch} not merged into it: ${tasks.join(" ")}`;
   return "";
+}
+
+/** Whether a final pull request is merged by this run: what is printed before it is opened, whether it is opened as a draft, and what is said when it is left open. */
+export interface FinalPlan {
+  readonly merges: boolean;
+  readonly draft: boolean;
+  /** Lines printed before the pull request is opened. */
+  readonly says: string;
+  /** The line said after it, when the run leaves the merge to somebody; "" below level `merge`. */
+  readonly hold: string;
+}
+
+/** Who merges the epic's final pull request, on data: <release> is the Release: line's level, "" for a feature epic. */
+export function finalHold(o: { level: string; unattended: boolean; releaseMerge: string; release: string }): FinalPlan {
+  const left = (hold: string): FinalPlan => ({ merges: false, draft: false, says: "", hold });
+  const { release } = o;
+  if (o.level !== "merge") return left("");
+  if (o.unattended && release !== "" && o.releaseMerge !== "agent") return left("not merged: release.merge is human in this clone; the release's merge is the person's\n");
+  if (!o.unattended) {
+    if (release !== "") return left("not merged: the epic's final merge is the release, and outside an unattended run it is the human's\n");
+    return left("not merged: the epic's final merge is the human's outside an unattended run\n");
+  }
+  const says = release !== "" ? `release: ${release}\n` : "";
+  if (release === "major") return { merges: false, draft: true, says, hold: "not merged: a major release needs a human; the pull request is a draft\n" };
+  return { merges: true, draft: false, says, hold: "" };
+}
+
+/** `finalHold` at <level>, the level this ship runs at, with this clone's `autopilot.unattended` and `release.merge`. */
+export function finalMergePlan(ctx: JigCtx, level: string, release: string): FinalPlan {
+  return finalHold({ level, unattended: unattended(ctx), releaseMerge: cfg(ctx, ctx.keys, "release.merge", "agent"), release });
+}
+
+/** The message and the title with the epic's issue named as `task ship` names it; <added> when the message's first line changed. */
+export function issueNamed(message: Buffer, title: string, issue: string): { message: Buffer; title: string; added: boolean } {
+  const subject = firstLine(message);
+  const withIssue = issueSubject(subject, issue);
+  const added = withIssue !== subject;
+  return {
+    message: added ? Buffer.concat([Buffer.from(`${withIssue}\n`, "latin1"), afterFirst(message)]) : message,
+    title: title !== "" ? issueSubject(title, issue) : title,
+    added,
+  };
 }
 
 /** `spec_ship_final`: the epic's final pull request, merged at `merge` in an unattended run only. */
@@ -291,7 +332,6 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
   const release = releaseCheck(WHO, `${rel}/roadmap.md`, removed);
   // The pull request that moves the epic's card names the issue the epic's items shared, as `task ship` does.
   const issue = sharedIssueChecked(WHO, id, removed, (v) => r.issueFromId(ctx, v), (t) => r.out.err(t));
-  let refused = false;
   if (release === "") {
     // A feature epic: finished work, no release; the release is made apart, from a fresh default branch.
     if (await finalRaises(ctx, def)) {
@@ -303,31 +343,24 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
     // A release epic raises the version: its notes must describe everything that is on the default branch now.
     const gap = await notesRefusalOf(r, def);
     if (gap !== "") throw die(`spec ship: not sent: the epic raises the version, and ${gap}`);
-    if (level === "merge" && unattended(ctx) && cfg(ctx, ctx.keys, "release.merge", "agent") !== "agent") refused = true;
   }
-  let draft = false;
-  let isUnattended = false;
+  const plan = finalMergePlan(ctx, level, release);
+  if (plan.says !== "") r.say(plan.says);
+  const draft = plan.draft;
   let body = body0;
-  if (level === "merge" && unattended(ctx) && !refused) {
-    isUnattended = true;
-    if (release !== "") r.say(`release: ${release}\n`);
-    if (release === "major") {
-      draft = true;
-      const rest = body0 !== "" ? fileBytes(r.cwd, body0) : afterFirst(fileBytes(r.cwd, msg));
-      body = r.temps.file("jig-spec-body", Buffer.concat([Buffer.from("Needs a human: major release?\n\n"), rest]));
-    }
+  if (draft) {
+    const rest = body0 !== "" ? fileBytes(r.cwd, body0) : afterFirst(fileBytes(r.cwd, msg));
+    body = r.temps.file("jig-spec-body", Buffer.concat([Buffer.from("Needs a human: major release?\n\n"), rest]));
   }
   let named = msg;
   let titled = title;
   if (issue !== "") {
-    const text = fileBytes(r.cwd, msg);
-    const subject = firstLine(text);
-    const withIssue = issueSubject(subject, issue);
-    if (withIssue !== subject) {
-      named = r.temps.file("jig-spec-msg", Buffer.concat([Buffer.from(`${withIssue}\n`, "latin1"), afterFirst(text)]));
+    const made = issueNamed(fileBytes(r.cwd, msg), title, issue);
+    if (made.added) {
+      named = r.temps.file("jig-spec-msg", made.message);
       r.say(`spec ship: issue ${issue} added to the message's first line\n`);
     }
-    if (title !== "") titled = issueSubject(title, issue);
+    titled = made.title;
   }
   // The finishing task's ship is this one on the direct flow: its P2/P3 still open are deferred and every deferred one is
   // named in the commit and the body, as `task ship` does (adr-20261217-only-p0-and-p1-block-a-ship). The task's ledger is
@@ -376,21 +409,11 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
   let replaced = false;
   const url = await steps(r, level, head, def, named, titled, body, draft, "", { onOpen: () => void (wasOpen = true), onReplaced: () => void (replaced = true) });
   if (count > 0 && wasOpen && !replaced) r.say(differsCheck(WHO));
-  if (level !== "merge") return;
-  if (refused) {
-    r.say("not merged: release.merge is human in this clone; the release's merge is the person's\n");
+  if (!plan.merges) {
+    if (plan.hold !== "") r.say(plan.hold);
     return;
   }
-  if (!isUnattended) {
-    if (release !== "") r.say("not merged: the epic's final merge is the release, and outside an unattended run it is the human's\n");
-    else r.say("not merged: the epic's final merge is the human's outside an unattended run\n");
-    return;
-  }
-  if (draft) {
-    r.say("not merged: a major release needs a human; the pull request is a draft\n");
-    return;
-  }
-  const left = await finalReady(r, id, branch, def, src);
+  const left = await finalReady(ctx, forge, (t) => r.out.err(t), id, branch, def, src);
   if (left !== "") {
     r.say(`not merged: ${left}\n`);
     return;

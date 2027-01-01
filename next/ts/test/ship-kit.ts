@@ -17,7 +17,7 @@ import type { ShipFacts, ShipMessage } from "../src/core/task/ship.ts";
 import { Stub } from "./forge-stub.ts";
 import { gitEnv, git } from "./kit.ts";
 import type { CoreCtx, CoreCtxOpts, TestCtx } from "./kit.ts";
-import { landRun, refusal } from "./land-kit.ts";
+import { configSet, landRun, localSet, refusal } from "./land-kit.ts";
 import { cleanEnv, gitConfigEnv, proc } from "./helpers.ts";
 
 /** The command line of `jig task ship T-1 --message-file msg.txt`, to which a test adds its own arguments. */
@@ -276,4 +276,11 @@ export function assertShippingRecord(dir: string, seen: { text: string | undefin
   assert.equal(seen.text.split("\n").filter((l) => /^deadline: [0-9]+$/.test(l)).length, 1, "the record carries a numeric deadline");
   assert.deepEqual(seen.listing, ["T-1"], "no temporary file is left beside the record");
   assert.ok(!fs.existsSync(path.join(dir, ".ai", "runtime", "shipping", "T-1")), "the record goes when the wait ends");
+}
+
+/** Set the project `dir` to `git.staging_land: external`, staged with the task's change, at the git level `level`. */
+export function externalLand(dir: string, level: string): void {
+  configSet(dir, "git.staging_land", "external");
+  git(dir, "add", ".ai/config.yaml");
+  localSet(dir, "agent.git", level);
 }

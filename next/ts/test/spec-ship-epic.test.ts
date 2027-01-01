@@ -1,6 +1,6 @@
 // `jig spec ship` of a spec whose epic is cut here (mode epic: the epic pushed, nothing committed) and of an epic's
 // final pull request (mode final: the removal committed on `finish/<id>`, pushed, opened into main). Moved from v0.51.2
-// tests/spec.t.sh (task bash-tests-to-ts-4); the final merge in an unattended run is in spec-ship-merge.test.ts.
+// tests/spec.t.sh (task bash-tests-to-ts-4); the final merge in an unattended run is in spec-final-*.test.ts.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
