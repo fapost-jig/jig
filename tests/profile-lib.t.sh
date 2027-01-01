@@ -215,6 +215,33 @@ test_profile_lib_jp_decide_map_per_path_and_question_mark_falls_back_to_builtin(
   assert_eq "$(printf 'builtin-b.py\nfilterA')" "$OUT"
 }
 
+# Splitting a map row starts no process. A subshell costs 12-19 ms under Git
+# Bash, and `IFS="$(printf '\t')"` in the loop's condition started one per row.
+test_profile_lib_jp_decide_reads_a_map_row_without_a_subshell() {
+  local files map log="${JIG_TEST_TMP}.tabcalls"
+  files=$(_lib_file "a.py" "b.py" "c.py")
+  map=$(_lib_map $'a.py\t?' $'b.py\t?' $'c.py\t?')
+  : > "$log"
+  JIG_VERIFY_SCOPE=changed
+  JIG_VERIFY_FILES="$files"
+  JIG_VERIFY_MAPPED="$map"
+  export JIG_VERIFY_SCOPE JIG_VERIFY_FILES JIG_VERIFY_MAPPED
+  _lib_run '
+    printf() {
+      if [ "$1" = "\t" ]; then echo tab >> "'"$log"'"; fi
+      builtin printf "$@"
+    }
+    _t_fn() { echo "t-$1"; }
+    jp_begin test
+    jp_decide _t_fn
+    jp_decide_cause _t_fn
+  '
+  unset JIG_VERIFY_SCOPE JIG_VERIFY_FILES JIG_VERIFY_MAPPED
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq "$(printf 't-a.py\nt-b.py\nt-c.py')" "$OUT"
+  assert_eq "" "$(cat "$log")" "a subshell was started to name the tab"
+}
+
 test_profile_lib_jp_decide_all_wins_over_every_other_decision() {
   local files map
   files=$(_lib_file "a.py" "b.py")
@@ -345,6 +372,76 @@ test_profile_lib_jp_files_inside_git_excludes_ignored_files() {
   assert_contains "$OUT" "tracked.txt"
   assert_contains "$OUT" "untracked.txt"
   assert_not_contains "$OUT" "ignored.txt"
+}
+
+# One git per call: a profile that looks for tests by name calls jp_files once
+# per changed source, and a program costs 50-100 ms on Windows.
+test_profile_lib_jp_files_inside_git_starts_git_once() {
+  local log="${JIG_TEST_TMP}.gitcalls"
+  fixture_repo
+  printf 'x\n' > plain.py
+  : > "$log"
+  _lib_run '
+    git() { echo "$*" >> "'"$log"'"; command git "$@"; }
+    jp_files
+  '
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "plain.py"
+  assert_eq "ls-files -co --exclude-standard" "$(cat "$log")"
+}
+
+# git lists a tracked file that is gone from the disk. The last one of the list
+# used to end a caller under `set -e`.
+test_profile_lib_jp_files_last_file_gone_from_the_disk_does_not_end_the_caller() {
+  fixture_repo
+  printf 'x\n' > a.py
+  printf 'x\n' > zz-last.py
+  git add a.py zz-last.py
+  rm zz-last.py
+  _lib_run '
+    set -eu
+    set -o pipefail
+    jp_files
+    echo reached-the-next-line
+  '
+  assert_eq 0 "$RC" "$OUT"
+  assert_contains "$OUT" "a.py"
+  assert_not_contains "$OUT" "zz-last.py"
+  assert_contains "$OUT" "reached-the-next-line"
+}
+
+# A listing that failed inside a repository is no files: a walk of the disk
+# would name what git ignores.
+test_profile_lib_jp_files_failed_listing_inside_git_is_empty() {
+  fixture_repo
+  printf 'ignored.txt\n' > .gitignore
+  printf 'ignored\n' > ignored.txt
+  printf 'junk\n' > .git/index
+  _lib_run 'jp_files'
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq "" "$OUT"
+}
+
+# A reader that stops early kills the loop that writes, never jp_files itself,
+# so under pipefail a match still reads as a match. The loop runs in a subshell
+# for this; git is a stand-in whose list is far longer than a pipe buffer.
+test_profile_lib_jp_files_a_reader_that_stops_early_is_not_a_failure() {
+  local list="${JIG_TEST_TMP}.longlist" i=0
+  fixture_repo
+  : > a-file-with-a-long-name-that-fills-the-pipe-buffer-quickly.txt
+  : > "$list"
+  while [ "$i" -lt 3000 ]; do
+    printf 'a-file-with-a-long-name-that-fills-the-pipe-buffer-quickly.txt\n' >> "$list"
+    i=$((i + 1))
+  done
+  _lib_run '
+    set -eu
+    set -o pipefail
+    git() { if [ "$1" = ls-files ]; then cat "'"$list"'"; else command git "$@"; fi; }
+    if jp_files 2>/dev/null | grep -q "^a-file"; then echo FOUND; else echo MISSED; fi
+  '
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq "FOUND" "$OUT"
 }
 
 test_profile_lib_jp_files_outside_git_prunes_dependency_dirs() {
@@ -531,16 +628,17 @@ test_profile_lib_jp_plan_selection_without_a_reason_keeps_the_old_wording() {
 }
 
 # A change that touches thousands of files — a formatting sweep, a vendored
-# directory — makes the answer longer than a pipe buffer. `| head -1` would
-# then leave the writer with SIGPIPE, which pipefail reads as a failure, and
-# the profile would die between printing one check and the next
-# (conventions/shell.md). The list has to be this long for the hazard to
-# appear at all: with a handful of paths the whole answer fits in the buffer
-# and the bug hides.
-test_profile_lib_jp_decide_cause_survives_an_answer_longer_than_a_pipe_buffer() {
-  local files i
+# directory — with a rule that answers ALL for each of them. The answer is the
+# first path, so the rule is asked once and the profile goes on to its next
+# line. It used to be asked for all 1200 paths, a subshell each, and the list of
+# them was longer than a pipe buffer: a reader that stopped early left the
+# writer with SIGPIPE, which pipefail reads as a failure
+# (conventions/shell.md). The count is what keeps that list from coming back.
+test_profile_lib_jp_decide_cause_asks_the_rule_only_until_the_first_all() {
+  local files i log="${JIG_TEST_TMP}.rulecalls"
   files="${JIG_TEST_TMP}.libfiles-long"
   : > "$files"
+  : > "$log"
   i=0
   while [ "$i" -lt 1200 ]; do
     printf 'src/a/deliberately/long/directory/path/that/pads/each/line/well/past/a/few/bytes/module_%04d.py\n' \
@@ -553,15 +651,38 @@ test_profile_lib_jp_decide_cause_survives_an_answer_longer_than_a_pipe_buffer() 
   _lib_run '
     set -eu
     set -o pipefail
-    _t_fn() { printf "ALL\n"; }
+    _t_fn() { echo "$1" >> "'"$log"'"; printf "ALL\n"; }
     jp_begin test
     jp_decide_cause _t_fn
     printf "reached-the-next-line\n"
   '
   unset JIG_VERIFY_SCOPE JIG_VERIFY_FILES
   assert_eq 0 "$RC" "$OUT"
-  assert_contains "$OUT" "src/a/deliberately/long/directory/path/that/pads/each/line/well/past/a/few/bytes/module_0000.py"
-  assert_contains "$OUT" "reached-the-next-line"
+  assert_eq "$(printf '%s\nreached-the-next-line' "src/a/deliberately/long/directory/path/that/pads/each/line/well/past/a/few/bytes/module_0000.py")" "$OUT"
+  assert_eq "src/a/deliberately/long/directory/path/that/pads/each/line/well/past/a/few/bytes/module_0000.py" "$(cat "$log")"
+}
+
+# The same stop on the other branch: `?` rows of a map.
+test_profile_lib_jp_decide_cause_with_a_map_stops_at_the_first_all() {
+  local files map log="${JIG_TEST_TMP}.rulecalls-map"
+  files=$(_lib_file "a.py" "b.py" "c.py")
+  map=$(_lib_map $'a.py\t-' $'b.py\t?' $'c.py\t?')
+  : > "$log"
+  JIG_VERIFY_SCOPE=changed
+  JIG_VERIFY_FILES="$files"
+  JIG_VERIFY_MAPPED="$map"
+  export JIG_VERIFY_SCOPE JIG_VERIFY_FILES JIG_VERIFY_MAPPED
+  _lib_run '
+    set -eu
+    set -o pipefail
+    _t_fn() { echo "$1" >> "'"$log"'"; printf "ALL\n"; }
+    jp_begin test
+    jp_decide_cause _t_fn
+  '
+  unset JIG_VERIFY_SCOPE JIG_VERIFY_FILES JIG_VERIFY_MAPPED
+  assert_eq 0 "$RC" "$OUT"
+  assert_eq "b.py" "$OUT"
+  assert_eq "b.py" "$(cat "$log")"
 }
 
 # --- jp_check_cmd --------------------------------------------------------------
