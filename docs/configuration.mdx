@@ -276,7 +276,8 @@ Some settings are a matter of personal taste rather than project policy. Put the
   release is a pull request whose change raises the version into the default branch (`VERSION`, or
   the `version` of `package.json`, `composer.json`, `pyproject.toml` or `Cargo.toml` at the
   repository's root): a release's notes task, or a release epic's final pull request. Where somebody answers, a release is always yours to
-  merge, and a `major` one always is. Other task pull requests are not affected; local only.
+  merge, and a `major` one always is. `jig task merge-pr` without `--by human` keeps the same rule.
+  Other task pull requests are not affected; local only.
 - `upgrade.merge` — whether `jig upgrade` carries its own pull request to the merge on your
   behalf: `agent` (the default) pushes it, opens the pull request and merges it once CI is green,
   whatever `agent.git` says, even at `none`; `human` leaves every step to `agent.git` and never

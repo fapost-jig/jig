@@ -61,6 +61,7 @@ export const FAILURE_CODES = [
   "wrong-flow",
   "not-ready",
   "not-shipped",
+  "persons-merge",
   "notes-stale",
   "reviewer-unknown",
   "autopilot-running",

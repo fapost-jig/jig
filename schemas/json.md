@@ -83,7 +83,7 @@ need to tell it apart (`already-filed`, out of `already-exists`); the release no
 | `carries-staging` | `jig task promote` found the staging branch merged into the task's branch: its pull request would take untested work of others into the base. Nothing was pushed and no pull request opened |
 | `base-conflict` | `jig task promote` found the task's branch in conflict with the base branch; without `--json` the command exits 3, with it this refusal carries the paths in `message`. Whoever merges the base into the task branch resolves it. Nothing was pushed |
 | `shallow-clone` | `jig task promote` ran in a shallow clone, where what a commit contains cannot be told. Nothing was pushed |
-| `forge-unavailable` | the command could not ask the forge: no forge for this clone, its CLI missing or not signed in, or the call failed (`jig pr reviewers`, `jig task land --by human`, `jig task promote --json`, `jig task request-review`, `jig task merge-pr`, `jig task pr-status`, `jig upgrade --accept-commits`). `message` holds why |
+| `forge-unavailable` | the command could not ask the forge: no forge for this clone, its CLI missing or not signed in, or the call failed (`jig pr reviewers`, `jig task land --by human`, `jig task promote --json`, `jig task request-review`, `jig task merge-pr`, `jig task pr-status`, `jig upgrade --accept-commits`); or `jig task merge-pr` without `--by human` cannot tell whether the merge is a release. `message` holds why |
 | `ci-red` | a person's merge (`jig task land --by human`, `jig task merge-pr`) found a check of the pull request failed. Looked at once, never waited for. Nothing was merged |
 | `ci-pending` | the same, with a check still running (CI is looked at once, never waited for). Nothing was merged |
 | `ci-none` | the same, with no check run on the pull request. Nothing was merged |
@@ -98,6 +98,7 @@ need to tell it apart (`already-filed`, out of `already-exists`); the release no
 | `wrong-flow` | the command does not apply to the task in this project: not on a sound `staging` flow, cut from a base other than `git.base_branch`, or `git.staging_land: external`; `jig task land` on a pull request that goes into another branch than the staging branch (`pr_into`, or the forge's base when `pr_into` is not recorded; into the base branch `message` names `jig task merge-pr <id> --by human`); `jig task merge-pr` on a pull request that goes into the staging branch (the local guard for a task whose `pr_into` is empty or the staging branch, the forge's base after it; `message` names `jig task land <id> --by human`), and without `--by human` on one into the base branch of a staging flow, unless it changes the flow itself: merging it is the human's (`message` names `jig task merge-pr <id> --by human`) |
 | `not-ready` | `jig task land --by human`: the ship's gates do not pass (the knowledge decision, a blocking finding, the review receipt, the route's records); `message` is their text |
 | `not-shipped` | the task's branch is not on origin as shipped: it has commits origin does not, or origin has no such branch |
+| `persons-merge` | the merge of this pull request is a person's: `jig task merge-pr` without `--by human` on a release's pull request that `jig task ship` would leave open (it raises the version into the default branch, and somebody answers, or `release.merge` is `human`, or the release is `major`), or on the final pull request of an epic that a round is on. `message` names `jig task merge-pr <id> --by human`. Nothing was merged |
 | `notes-stale` | a release's notes no longer reach the base's tip, found right before the merge (`jig task merge-pr` on a pull request that raises the version) |
 | `reviewer-unknown` | `jig task request-review`: a `--reviewer` names nobody the repository may ask, several people (`message` lists them), or a team. Only people are asked. Nobody was asked |
 | `autopilot-running` | the task's autopilot run is `on`: the agent is on it. For `jig task gate`, a human approval of a task whose unattended run is `on`: the approval there is the agent's. Nothing was written |
@@ -1288,7 +1289,13 @@ forge says once it is read) is refused `wrong-flow`, naming `jig task land <id> 
 read now, once, in this order, each a refusal that names its reason: merged (the outcome is
 `already-merged`, and the close below follows), closed, draft, conflict, mergeability unknown, review
 (`not-approved`: changes requested, or the reviewers it still waits for; no review at all goes on, and
-branch protection decides), CI looked at once and never waited for, a release's notes. Then the
+branch protection decides), CI looked at once and never waited for. Then, without `--by human`: the forge
+must name the branch the pull request goes into, this clone must get that branch from origin and, for a pull request into the base branch,
+have a common commit of origin's and the head (fetched when the clone lacks it), else the merge is refused `forge-unavailable`
+(it cannot be told whether it is a release); a round on an epic's final pull request, a `finish/` branch into any branch included, is refused
+`persons-merge`. Then, for a pull request into the base branch that raises the version, its release notes (`notes-stale`) and,
+without `--by human`, the rule `jig task ship` merges a release by: outside an unattended run, under
+`release.merge: human`, or for a `major` release it is refused `persons-merge`. Then the
 revision is claimed, and the forge merges the pull request at the head it was read at, by any method the
 repository allows, never with `--admin` and never to merge later; a refusal is `forge-refused`. The
 checkout is not touched: no branch is left or deleted. After the merge a task whose knowledge decision
@@ -1309,7 +1316,7 @@ be `merge`.
 | `merge.close_blocked` | string or null | `knowledge-not-recorded`: the pull request is merged and the task waits for its knowledge decision (`jig task set <id> knowledge_consolidated true`); `not-in-base`: the pull request is merged but, on the staging flow, the task's work is not in the base yet, so the close waits for the promotion; `null` otherwise |
 
 Refusals: `usage`, `not-found`, `wrong-flow`, `no-pull-request`, `pull-request-closed`, `draft`,
-`conflict`, `mergeable-unknown`, `not-approved`, `ci-red`, `ci-pending`, `ci-none`, `notes-stale`,
+`conflict`, `mergeable-unknown`, `not-approved`, `ci-red`, `ci-pending`, `ci-none`, `persons-merge`, `notes-stale`,
 `forge-refused`, `forge-unavailable`, `autopilot-running`, `ship-running`, `git-level` and
 `stale-revision`. All but `forge-refused` and `stale-revision` are given before anything is sent.
 
@@ -1345,7 +1352,7 @@ revision. `--json` is required (the text form is `usage`).
 | `protection.merge_state` | string or null | GitHub's `mergeStateStatus` in lower case (`clean`, `blocked`, `behind`, `dirty`, `draft`, `has_hooks`, `unknown`, `unstable`); GitLab's `detailed_merge_status` as it says it |
 | `protection.required_approvals` | integer or null | what the base branch's rules ask (GitHub's `rules/branches`, GitLab's `approvals_required`); `null` when the forge would not say |
 | `protection.required_checks` | array of strings or null | the checks the base branch's rules require; `null` when the forge would not say, and always on GitLab |
-| `blockers` | array of strings | what holds the merge back now, among `draft`, `conflict`, `mergeable-unknown`, `ci-red`, `ci-pending`, `ci-none`, `not-approved` (changes requested or a reviewer awaited), as `jig task merge-pr` refuses them; `[]` for a pull request ready to merge, and for one that is not open |
+| `blockers` | array of strings | what holds the merge back now, among `draft`, `conflict`, `mergeable-unknown`, `ci-red`, `ci-pending`, `ci-none`, `not-approved` (changes requested or a reviewer awaited), as `jig task merge-pr --by human` refuses them; `[]` for a pull request ready to merge, and for one that is not open |
 
 Refusals: `usage` (no `--json`, a task id missing), `not-found`, `no-pull-request`,
 `forge-unavailable` (no forge for this clone, its CLI missing or not signed in, or the call failed:

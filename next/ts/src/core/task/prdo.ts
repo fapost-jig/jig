@@ -1,7 +1,9 @@
 // A person's actions on a task's pull request (scripts/lib/prdo.sh;
 // adr-20261114-a-persons-pull-request-action-does-not-read-agent-git): `jig task request-review`, which asks the forge
 // for reviewers, and `jig task merge-pr`, the direct flow's counterpart of `jig task land`, which merges the pull request
-// into its base and closes the task when its knowledge decision is recorded. `jig task pr-status` is core/prdo/status.ts.
+// into its base and closes the task when its knowledge decision is recorded. Without `--by human` it leaves to a person what
+// `jig task ship` would: a release's merge, by the same rule (core/task/release.ts), and an epic's final pull request.
+// `jig task pr-status` is core/prdo/status.ts.
 //
 // A write claims the clone's revision after every local and forge check and before the first thing it sends, so a
 // `stale-revision` means nothing was sent. `--by human` marks a person's action: the git level, which limits the agent,
@@ -23,6 +25,7 @@ import { revisionClaim, revisionDir, revisionRead } from "../storage/revision.ts
 import { validTaskId } from "../storage/state-read.ts";
 import { hasState } from "../storage/tasks.ts";
 import { mergePrCommandRefusal, prdoRefusalCode, requestReviewCommandRefusal } from "./actions.ts";
+import { EPIC_FINAL_WORDS, epicFinal, epicsUnfetched, isAdopted } from "./adopted.ts";
 import { isOrWasBase, mergeIsHumans, promotionWords } from "./basebranch.ts";
 import { closeBuild, closeDone, closeRefusalCached } from "./close.ts";
 import { taskBase } from "./current.ts";
@@ -31,8 +34,10 @@ import { listWords } from "./land.ts";
 import type { Listing } from "./listing.ts";
 import { stagingRead } from "./listing.ts";
 import { stateGet } from "./read.ts";
-import { notesRefusal, releaseRaise } from "./release.ts";
+import { notesRefusal, releaseFork, releaseHold, releaseRaise } from "./release.ts";
+import type { Raise } from "./release.ts";
 import { shipGit } from "./route.ts";
+import { nobodyAnswers } from "./set.ts";
 import { taskUsage } from "./usage.ts";
 import { guard, info, landState, validRevision } from "./write.ts";
 import type { Say } from "./write.ts";
@@ -268,7 +273,7 @@ export async function taskMergePr(ctx: JigCtx, args0: readonly string[], asJson:
     throw new JigError("wrong-flow", `${who}: ${promotionWords(v.base)}: jig task merge-pr ${id} --by human`);
   }
   if (outcome === "merged") {
-    const lastCheck = await mergeChecks(ctx, prdo, who, id, url, sha, v);
+    const lastCheck = await mergeChecks(ctx, prdo, who, id, url, sha, p.human, v);
     // 3. The revision, right before the forge is written.
     claim(ctx, who, p.expected);
     await mergeSend(prdo, who, url, sha, lastCheck);
@@ -309,7 +314,9 @@ export async function taskMergePr(ctx: JigCtx, args0: readonly string[], asJson:
 
 /**
  * `_prdo_merge_checks <who> <id> <url> <sha>`: what the forge says now (the view) and one look at review and checks, each a
- * refusal with its own code, nothing sent. Answers the last check a release's merge asks again, or undefined.
+ * refusal with its own code, nothing sent. Without `--by human` it also refuses what `ship` leaves to a person: an epic's
+ * final pull request and a release's merge, and it refuses where it cannot tell. Answers the last check a release's merge
+ * asks again, or undefined.
  */
 async function mergeChecks(
   ctx: JigCtx,
@@ -318,6 +325,7 @@ async function mergeChecks(
   id: string,
   url: string,
   sha: string,
+  human: boolean,
   v: { draft: string; mergeable: string; base: string },
 ): Promise<(() => Promise<string>) | undefined> {
   if (v.draft !== "false") throw new JigError("draft", `${who}: ${url} is a draft; a draft is never merged`);
@@ -339,12 +347,26 @@ async function mergeChecks(
   // A release's notes must still describe the base's tip. The head is the pull request's, since this runs wherever the
   // person is, not on the branch.
   const baseBranch = v.base;
-  if (baseBranch === "" || !(await isOrWasBase(ctx, baseBranch, stateGet(ctx, id, "base_commit"), sha))) return undefined;
+  // Whether a merge is a release's is a question the agent may not leave open; a person's merge goes on.
+  const untold = (why: string): JigError => new JigError("forge-unavailable", `${who}: ${why}, so whether ${url} is a release cannot be told; nothing was merged`);
+  if (baseBranch === "") {
+    if (!human) throw untold("the forge did not name the branch the pull request goes into");
+    return undefined;
+  }
+  const branch = stateGet(ctx, id, "branch");
+  const round = !human && isAdopted(ctx, id);
+  // `ship` holds a `finish/` branch into any branch.
+  if (round && branch.startsWith("finish/")) throw personsMerge(who, id, `${url}: ${EPIC_FINAL_WORDS}`);
+  if (!human) {
+    // The base as origin has it: a stale one would take a release already out for this task's own, and one this clone has
+    // never seen (renamed on the forge) names itself the base only in its own config.
+    if ((await prdo.forge.fetchFresh([baseBranch])) !== "") throw untold(`this clone cannot get ${baseBranch} from origin`);
+  }
+  if (!(await isOrWasBase(ctx, baseBranch, stateGet(ctx, id, "base_commit"), sha))) return undefined;
   const here = async (): Promise<boolean> => (await git(ctx, ctx.root, ["cat-file", "-e", `${sha}^{commit}`])).code === 0;
   // The head must be here to tell whether the merge raises the version: a head this clone lacks is fetched from origin's
   // branch, and one still missing refuses rather than merging a release unchecked.
   if (!(await here())) {
-    const branch = stateGet(ctx, id, "branch");
     if (branch !== "") await prdo.forge.fetchFresh([branch]);
   }
   if (!(await here())) {
@@ -353,11 +375,32 @@ async function mergeChecks(
       `${who}: the head ${sha} of ${url} is not on origin's branch here, so whether it raises the version cannot be checked; nothing was merged. Run jig refresh and try again`,
     );
   }
-  if ((await releaseRaise(ctx, baseBranch, sha)) === undefined) return undefined;
+  if (!human) {
+    if ((await releaseFork(ctx, baseBranch, sha, true)) === "") throw untold(`this clone has no common commit of ${baseBranch} and the head`);
+    if (round) {
+      const epic = await epicFinal(ctx, prdo.forge, branch, baseBranch, sha);
+      if (epic === "unfetched") throw new JigError("forge-unavailable", `${who}: ${epicsUnfetched(branch)}; nothing was merged`);
+      if (epic === "final") throw personsMerge(who, id, `${url}: ${EPIC_FINAL_WORDS}`);
+    }
+  }
+  const raise = await releaseRaise(ctx, baseBranch, sha, !human);
+  if (raise === undefined) return undefined;
   const check = (): Promise<string> => notesRefusal(ctx, prdo.forge, who, baseBranch, sha);
   const why = chomp(await check());
   if (why !== "") throw new JigError("notes-stale", `${who}: ${url} raises the version, and ${why}`);
+  if (!human) releaseRefusal(ctx, who, id, url, raise);
   return check;
+}
+
+/** A merge that is a person's: <what> says which and why; the refusal names the person's command. */
+function personsMerge(who: string, id: string, what: string): JigError {
+  return new JigError("persons-merge", `${who}: ${what}. Nothing was merged; the person merges it: jig task merge-pr ${id} --by human`);
+}
+
+/** Refuse the agent's merge of a release `ship` would leave to a person, by the same rule (`releaseHold`). */
+function releaseRefusal(ctx: JigCtx, who: string, id: string, url: string, raise: Raise): void {
+  const h = releaseHold({ raise, level: "merge", draft: false, nobodyAnswers: nobodyAnswers(ctx, id), releaseMerge: cfg(ctx, ctx.keys, "release.merge", "agent") });
+  if (h.hold !== "") throw personsMerge(who, id, `${url} raises the version in ${raise.file}: ${raise.old} -> ${raise.now}; ${h.reason}`);
 }
 
 /**

@@ -9,7 +9,7 @@
 // The ship is cut into phases, as the landing is (core/task/land.ts): `shipArgs` reads the command line; `Shipment` runs `level`,
 // `gates`, `message`, `commit`, `send` and `merge`, each taking the facts the one before settled, so a test of one phase starts
 // from those facts (convention-test-layers). What the ship writes into the message and decides about a release's merge are
-// pure functions of data: `shipMessage` and `releaseHold`.
+// pure functions of data: `shipMessage` and `releaseHold` (release.ts).
 
 import { deferOpenMinor } from "./ledger.ts";
 import type { JigCtx } from "../context.ts";
@@ -31,7 +31,7 @@ import { ForgeUnasked, Reviewers } from "../pr/reviewers.ts";
 import { blockingFindings } from "../status/world.ts";
 import { unmergedTasks } from "../spec/unmerged.ts";
 import { FLOW_FIRST } from "../spec/finish.ts";
-import { autoMerge, isAdopted, roundPr } from "./adopted.ts";
+import { autoMerge, EPIC_FINAL_WORDS, epicFinal, epicsUnfetched, isAdopted, roundPr } from "./adopted.ts";
 import { epicsCarried, fetchEpics, specOfEpic } from "../staging/epics.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { cacheEntryUrl, forgeCacheNote, readForgeCache } from "../staging/forgecache.ts";
@@ -49,7 +49,7 @@ import { gateHooks } from "./hooks.ts";
 import { gitLevel, stateGet } from "./read.ts";
 import { askedBefore, askReviewers } from "./prdo.ts";
 import { receiptGateMessage } from "./receipt.ts";
-import { notesRefusal, notesThrough, releaseRaise } from "./release.ts";
+import { notesRefusal, notesThrough, releaseHold, releaseRaise } from "./release.ts";
 import type { Raise } from "./release.ts";
 import { shipGit } from "./route.ts";
 import { nobodyAnswers } from "./set.ts";
@@ -601,28 +601,6 @@ export function shipMessage(i: MessageIn): MessageOut {
   return { message, body, title, says, notes, differs };
 }
 
-/** What a release does at the merge: why it is held (the words after `not merged:`), whether its pull request is a draft, and the line a human's body starts with. */
-export interface ReleaseHold {
-  readonly hold: string;
-  readonly prDraft: boolean;
-  /** The text put before the pull request's body for a human to see first; "" for none. */
-  readonly humanBody: string;
-}
-
-/**
- * Whether a release's merge is held for a person (adr-20261026-a-task-that-raises-the-version-is-a-release): outside an
- * unattended run it is the human's, so it is under `release.merge` human, and a major release is a draft that asks for a
- * human. Only a ship at `merge` that is not a draft and raises the version holds anything.
- */
-export function releaseHold(o: { raise: Raise | undefined; level: string; draft: boolean; nobodyAnswers: boolean; releaseMerge: string }): ReleaseHold {
-  const none: ReleaseHold = { hold: "", prDraft: o.draft, humanBody: "" };
-  if (o.raise === undefined || o.level !== "merge" || o.draft) return none;
-  if (!o.nobodyAnswers) return { ...none, hold: "this change raises the version; outside an unattended run a release's merge is the human's" };
-  if (o.releaseMerge !== "agent") return { ...none, hold: "release.merge is human in this clone; the release's merge is the person's" };
-  if (o.raise.level === "major") return { hold: "a major release needs a human; the pull request is a draft", prDraft: true, humanBody: "Needs a human: major release?\n\n" };
-  return none;
-}
-
 /**
  * What a ship tells the metrics store about itself (core/metrics/ships.ts). The phases set it as the ship goes: `committed` and
  * `level` once the commit is past, `head` once the commits are checked, `url` and `outcome` (with its `code`) right before each
@@ -772,12 +750,8 @@ export class Shipment {
   private async roundHold(f: ShipFacts): Promise<string> {
     const ctx = this.ctx;
     if (f.into === "staging") return `the pull request goes into the staging branch ${f.base}; landing it there is the human's`;
-    const final = "this is an epic's final pull request; a human merges it, with a merge commit";
-    if (f.branch.startsWith("finish/")) return final;
-    // A finishing task's own branch: it carries the epic whose spec the base still has.
-    if ((await this.forge.hasOrigin()) && (await fetchEpics(this.forge)) !== "") return `the epic branches could not be fetched from origin, so whether ${f.branch} carries one cannot be told`;
-    const bref = await baseRef(ctx, f.base);
-    if (bref !== "" && (await epicsCarried(ctx, ["HEAD"], bref)).length > 0) return final;
+    const epic = await epicFinal(ctx, this.forge, f.branch, f.base, "HEAD");
+    if (epic !== "") return epic === "final" ? EPIC_FINAL_WORDS : epicsUnfetched(f.branch);
     if (f.into === "promotion") return promotionWords(f.base);
     return "";
   }

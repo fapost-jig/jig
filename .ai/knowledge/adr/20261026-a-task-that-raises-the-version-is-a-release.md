@@ -8,6 +8,7 @@ domains:
   - spec
 paths: []
 summary: Why jig task ship treats a change that raises the declared version into the default branch as a release, which files it reads the version from, and why its merge follows release.merge as an epic's final pull request does.
+reviewed_at: 2027-01-02
 ---
 # A task whose change raises the version is a release, and `release.merge` decides its merge
 
@@ -84,3 +85,18 @@ published tag cannot be taken back.
 > again after CI is green right before the merge, while its commits name no
 > `Release-Notes-Through:` commit of the base or the base has commits after it
 > (adr-20261112-release-notes-name-the-commit-they-describe).
+
+> **Amendment (2027-01-02).** `jig task merge-pr` without `--by human` decides a release's merge by the same
+> rule as the ship, `releaseHold` of `core/task/release.ts`, and refuses `persons-merge`; until now it did not
+> ask, and an agent merged release 1.8.0 in a clone with `release.merge: human`. It refuses an epic's final
+> pull request a round is on, as the ship holds it. "Anything git cannot answer is 'not a release', which is
+> the ship as it was" does not hold for it: where the forge names no base, or the clone has no common commit
+> of the base and the head, it refuses `forge-unavailable`. It fetches the base first and reads the fork from
+> origin's base alone, since the forge merges into that one: a local base that already holds the head would hide
+> the raise. A command whose
+> only act is the merge has nothing to fall back to, and refusing costs one merge by hand. The ship keeps the
+> sentence: it judges the branch it has just committed in this clone, and an answer it cannot get there is
+> the ship of an ordinary task. There is no `--asked` for `merge-pr`: a release goes into the default branch,
+> which `--asked` never merges into (adr-20261225-the-agent-lands-below-merge-at-the-persons-word), and a
+> published tag is not taken back; the person merges with `--by human`. Still not covered: a commit of
+> someone else on an upgrade branch that raises the version and is accepted, and `jig gh pr merge`.

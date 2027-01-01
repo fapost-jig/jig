@@ -180,7 +180,7 @@ export class Stub {
         const pipe =
           this.pipeline === "null" ? "null" : `{"id":5,"sha":"${this.pipelineSha ?? head}","status":"${this.pipeline}","user":{"id":1,"state":"active"}}`;
         return run0(
-          `{"iid":99,"state":"opened","author":{"id":1,"username":"me"},"draft":${this.glabDraft},"has_conflicts":${this.conflicts},"sha":"${head}","reviewers":${this.reviewers},"head_pipeline":${pipe}}\n`,
+          `{"iid":99,"state":"opened","target_branch":"${this.base}","author":{"id":1,"username":"me"},"draft":${this.glabDraft},"has_conflicts":${this.conflicts},"sha":"${head}","reviewers":${this.reviewers},"head_pipeline":${pipe}}\n`,
         );
       }
       case "api user":

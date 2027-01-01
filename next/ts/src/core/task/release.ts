@@ -1,8 +1,9 @@
 // A change that raises the version the project declares is a release (adr-20261026-a-task-that-raises-the-version-is-a-
-// release), and a release's notes name the commit of the base they describe (adr-20261112-release-notes-name-the-commit-
-// they-describe). Ported from scripts/lib/common.sh: `JIG_VERSION_FILES`, `_jig_version_in`, `_jig_toml_version`,
-// `_jig_release_fork`, `jig_release_raise`, `jig_release_notes_through`, `jig_release_notes_gap` and
-// `jig_release_notes_refusal`. Git only, through the executor; the one fetch goes through the forge, as the clone's account.
+// release), whose merge `releaseHold` keeps for a person, and a release's notes name the commit of the base they describe
+// (adr-20261112-release-notes-name-the-commit-they-describe). Ported from scripts/lib/common.sh: `JIG_VERSION_FILES`,
+// `_jig_version_in`, `_jig_toml_version`, `_jig_release_fork`, `jig_release_raise`, `jig_release_notes_through`,
+// `jig_release_notes_gap` and `jig_release_notes_refusal`. Git only, through the executor; the one fetch goes through the
+// forge, as the clone's account.
 
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
@@ -62,10 +63,15 @@ export function versionIn(file: string, content: string): string {
   }
 }
 
-/** `_jig_release_fork <base> [<head>]`: the later of <head>'s merge-bases with origin/<base> and the local <base>. */
-export async function releaseFork(ctx: JigCtx, base: string, head: string): Promise<string> {
+/**
+ * `_jig_release_fork <base> [<head>]`: the later of <head>'s merge-bases with origin/<base> and the local <base>; with
+ * <origins>, origin's alone where there is one, for a merge the forge makes.
+ */
+export async function releaseFork(ctx: JigCtx, base: string, head: string, origins = false): Promise<string> {
   let fork = "";
-  for (const ref of [`refs/remotes/origin/${base}`, `refs/heads/${base}`]) {
+  const origin = `refs/remotes/origin/${base}`;
+  const refs = origins && (await sha(ctx, origin)) !== "" ? [origin] : [origin, `refs/heads/${base}`];
+  for (const ref of refs) {
     if ((await sha(ctx, ref)) === "") continue;
     const r = await git(ctx, ctx.root, ["merge-base", ref, head]);
     if (r.code !== 0) continue;
@@ -85,8 +91,8 @@ export interface Raise {
 }
 
 /** `jig_release_raise <base> [<head>]`: whether <head> raises the declared version against where it forked from <base>. */
-export async function releaseRaise(ctx: JigCtx, base: string, head = "HEAD"): Promise<Raise | undefined> {
-  const fork = await releaseFork(ctx, base, head);
+export async function releaseRaise(ctx: JigCtx, base: string, head = "HEAD", origins = false): Promise<Raise | undefined> {
+  const fork = await releaseFork(ctx, base, head, origins);
   if (fork === "") return undefined;
   for (const f of VERSION_FILES) {
     const now = versionIn(f, (await showPath(ctx, head, f)) ?? "");
@@ -161,4 +167,33 @@ export async function notesRefusal(ctx: JigCtx, forge: Forge, who: string, base:
   } else tip = `refs/heads/${base}`;
   if ((await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", tip])).code !== 0) return "";
   return notesGap(ctx, tip, head);
+}
+
+/** What a release does at the merge: why it is held (the words after `not merged:`), whether its pull request is a draft, and the line a human's body starts with. */
+export interface ReleaseHold {
+  readonly hold: string;
+  /** Why it is held, in words that say nothing of a draft, for a command that sends no pull request; "" when it is not. */
+  readonly reason: string;
+  readonly prDraft: boolean;
+  /** The text put before the pull request's body for a human to see first; "" for none. */
+  readonly humanBody: string;
+}
+
+/**
+ * Whether a release's merge is held for a person (adr-20261026-a-task-that-raises-the-version-is-a-release): outside an
+ * unattended run it is the human's, so it is under `release.merge` human, and a major release is a draft that asks for a
+ * human. Only a merge at `merge` of a pull request that is not a draft and raises the version holds anything. The one rule
+ * of `jig task ship` and `jig task merge-pr`.
+ */
+export function releaseHold(o: { raise: Raise | undefined; level: string; draft: boolean; nobodyAnswers: boolean; releaseMerge: string }): ReleaseHold {
+  const none: ReleaseHold = { hold: "", reason: "", prDraft: o.draft, humanBody: "" };
+  if (o.raise === undefined || o.level !== "merge" || o.draft) return none;
+  const held = (hold: string): ReleaseHold => ({ ...none, hold, reason: hold });
+  if (!o.nobodyAnswers) return held("this change raises the version; outside an unattended run a release's merge is the human's");
+  if (o.releaseMerge !== "agent") return held("release.merge is human in this clone; the release's merge is the person's");
+  if (o.raise.level === "major") {
+    const reason = "a major release needs a human";
+    return { hold: `${reason}; the pull request is a draft`, reason, prDraft: true, humanBody: "Needs a human: major release?\n\n" };
+  }
+  return none;
 }
