@@ -9,6 +9,7 @@ import { taskMergePr } from "../src/core/task/prdo.ts";
 import { git } from "./kit.ts";
 import { PR, configSet, landBase, localSet, rewriteState } from "./land-kit.ts";
 import { has } from "./promote-kit.ts";
+import { mergePr as agent, shipped } from "./merge-pr-kit.ts";
 import { headOf, shipRun } from "./ship-kit.ts";
 
 const staging = landBase("unshipped");
@@ -52,4 +53,19 @@ test("the person's merge-pr, a change of the flow and a pull request into an epi
     assert.equal(r.refused, "", `${into} ${args.join(" ")}`);
     assert.notEqual(r.merged, undefined);
   }
+});
+
+const release = landBase("release");
+
+test("the agent's merge-pr merges a pull request that raises the version into an epic", async (t) => {
+  const dir = await release(t);
+  git(dir, "push", "-q", "origin", "main:epic/x");
+  git(dir, "fetch", "-q", "origin");
+  shipped(dir);
+  rewriteState(dir, (x) => x.replace(/^pr_into: .*$/m, "pr_into: epic/x").replace(/^base_branch:.*$/m, "base_branch: epic/x"));
+  localSet(dir, "autopilot.unattended", "false");
+  localSet(dir, "release.merge", "human");
+  const r = await agent(t, dir, { base: "epic/x" });
+  assert.equal(r.refused, "");
+  assert.notEqual(r.merged, undefined);
 });

@@ -10,9 +10,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { JigCtx } from "../src/core/context.ts";
 import { Forge } from "../src/core/forge/forge.ts";
-import { notesGap, notesRefusal, releaseRaise } from "../src/core/task/release.ts";
+import { notesGap, notesRefusal, releaseHold, releaseRaise } from "../src/core/task/release.ts";
 import type { Raise } from "../src/core/task/release.ts";
-import { releaseHold, shipArgs, shipMessage } from "../src/core/task/ship.ts";
+import { shipArgs, shipMessage } from "../src/core/task/ship.ts";
 import type { MessageIn } from "../src/core/task/ship.ts";
 import { coreCtx, git, repoOnce, writeFile } from "./kit.ts";
 import { Hist, has, lacks } from "./promote-kit.ts";
@@ -197,11 +197,12 @@ const hold = (over: Partial<Parameters<typeof releaseHold>[0]> = {}): ReturnType
   releaseHold({ raise: raise("minor-or-patch"), level: "merge", draft: false, nobodyAnswers: true, releaseMerge: "agent", ...over });
 
 test("a release is merged by the agent only in a run nobody answers, under release.merge agent, and not when it is major", () => {
-  assert.deepEqual(hold(), { hold: "", prDraft: false, humanBody: "" });
+  assert.deepEqual(hold(), { hold: "", reason: "", prDraft: false, humanBody: "" });
   assert.equal(hold({ nobodyAnswers: false }).hold, "this change raises the version; outside an unattended run a release's merge is the human's");
   assert.equal(hold({ releaseMerge: "human" }).hold, "release.merge is human in this clone; the release's merge is the person's");
   assert.deepEqual(hold({ raise: raise("major") }), {
     hold: "a major release needs a human; the pull request is a draft",
+    reason: "a major release needs a human",
     prDraft: true,
     humanBody: "Needs a human: major release?\n\n",
   });
@@ -216,9 +217,9 @@ test("the holds come in order: nobody answering first, then release.merge, then 
 });
 
 test("nothing is held when nothing is merged: no raise, a level under merge, a draft", () => {
-  assert.deepEqual(hold({ raise: undefined, nobodyAnswers: false }), { hold: "", prDraft: false, humanBody: "" });
+  assert.deepEqual(hold({ raise: undefined, nobodyAnswers: false }), { hold: "", reason: "", prDraft: false, humanBody: "" });
   for (const level of ["push", "pr"]) assert.equal(hold({ level, nobodyAnswers: false }).hold, "", level);
-  assert.deepEqual(hold({ draft: true, nobodyAnswers: false, raise: raise("major") }), { hold: "", prDraft: true, humanBody: "" });
+  assert.deepEqual(hold({ draft: true, nobodyAnswers: false, raise: raise("major") }), { hold: "", reason: "", prDraft: true, humanBody: "" });
 });
 
 test("every step that leaves the machine refuses until the ship has said what it sends", async () => {

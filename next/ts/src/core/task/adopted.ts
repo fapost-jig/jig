@@ -6,6 +6,7 @@ import type { JigCtx } from "../context.ts";
 import { git, runFact, text } from "../exec.ts";
 import type { Forge } from "../forge/forge.ts";
 import { baseRef } from "../git/read.ts";
+import { epicsCarried, fetchEpics } from "../staging/epics.ts";
 import { sortBytes } from "../storage/bytes.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
@@ -34,6 +35,23 @@ export function liveTaskOn(ctx: JigCtx, branch: string, except: string): string 
     if (st === "active" || st === "ready") return id;
   }
   return undefined;
+}
+
+/** Why an epic's final pull request is not merged for the person, in `ship`'s and `merge-pr`'s words. */
+export const EPIC_FINAL_WORDS = "this is an epic's final pull request; a human merges it, with a merge commit";
+
+/** Why a branch is held when the epic branches cannot be had. */
+export const epicsUnfetched = (branch: string): string => `the epic branches could not be fetched from origin, so whether ${branch} carries one cannot be told`;
+
+/**
+ * Whether the pull request of <branch> into <base>, its head <tip>, is the final one of an epic: a `finish/` branch, or one
+ * that carries the epic whose spec the base still has. `unfetched` when the epic branches could not be had from origin.
+ */
+export async function epicFinal(ctx: JigCtx, forge: Forge, branch: string, base: string, tip: string): Promise<"" | "final" | "unfetched"> {
+  if (branch.startsWith("finish/")) return "final";
+  if ((await forge.hasOrigin()) && (await fetchEpics(forge)) !== "") return "unfetched";
+  const ref = await baseRef(ctx, base);
+  return ref !== "" && (await epicsCarried(ctx, [tip], ref)).length > 0 ? "final" : "";
 }
 
 /**

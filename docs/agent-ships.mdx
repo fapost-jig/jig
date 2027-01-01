@@ -289,7 +289,7 @@ jig config set agent.git pr autopilot.git merge --local
 With that, a task you ship yourself stops at an open pull request, and a run merges its own once CI
 passed. The other way round (`agent.git: merge`, `autopilot.git: pr`) a run stops at the pull
 request. `release.merge: human` still keeps every release's merge yours: any pull request whose change
-raises the version.
+raises the version, whether `jig task ship` or `jig task merge-pr` would merge it.
 
 You can see which one decides: `jig status` prints `autopilot.git: merge (from autopilot.git)` or
 `(from agent.git)`, `jig task route <id>` and `jig task autopilot <id> start` print
@@ -351,6 +351,9 @@ What stays yours at every level:
   clone with `autopilot.unattended: true`, in a run or not, or the task's own unattended run), only
   with `release.merge: agent`, never a `major` one, which it opens as a
   draft. It says so: `task ship: this change raises the version in package.json: 1.4.0 -> 1.5.0`.
+  `jig task merge-pr` without `--by human` merges by the same rule and otherwise refuses
+  (`persons-merge`); it refuses too when it cannot tell whether the pull request is a release. You
+  merge it with `jig task merge-pr <id> --by human`.
 - **Release notes cover everything they release.** The task that writes a release's notes records
   which commit of the default branch they describe (`jig task set <id> notes_through <sha>`), and
   `jig task ship` writes it into the commit as `Release-Notes-Through: <sha>`. From level `pr`, a
