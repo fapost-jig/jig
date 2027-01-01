@@ -601,10 +601,10 @@ Which is better is something to measure. Each run records its runner, and when t
 hands back before the work is finished, the coordinator records that it finished the run itself
 (`jig task autopilot <id> pickup`; the pull request body lists it under "Finished by the
 coordinator"). `jig metrics` shows the runner and the pickups of each task, how large the agent's
-context was at the start, and a summary by runner: time to merge, tokens, context at start and how
+context was at the start, and a summary by runner: time of the run, tokens, context at start and how
 often a run had to be picked up. The tokens the coordinator spends finishing a run are not the
-task's, so the cost of that is read from the number of pickups. A picked-up run's time to merge
-runs from its start to its `end`: when the coordinator finishes a run its agent already ended, the
+task's, so the cost of that is read from the number of pickups. The time of a picked-up run
+goes from its start to its `end`: when the coordinator finishes a run its agent already ended, the
 coordinator's finishing is not in that time.
 
 ## Which tasks of a phase may start

@@ -68,7 +68,7 @@ What each release changed: [jig.fapost.in/changelog](https://jig.fapost.in/chang
 
 ## Roadmap
 
-Nothing is planned right now.
+What is being fixed and built next, and in what order: [jig.fapost.in/roadmap](https://jig.fapost.in/roadmap).
 
 ## Contributing
 

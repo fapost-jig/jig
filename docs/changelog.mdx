@@ -10,6 +10,114 @@ Update the tool with `jig self-update`, then run `jig upgrade` in each project; 
 as far as your settings allow ([Install](/install#keep-jig-up-to-date)). Releases are tagged on
 [GitHub](https://github.com/fapost-jig/jig/tags).
 
+## 1.8.0
+
+### Upgrade
+
+<Warning>
+  **Does your `.gitignore` hide `.claude/settings.json` or `.codex/hooks.json`?** An upgrade no longer writes the
+  check after each edit into a file your project's `.gitignore` hides. Once the upgrade is merged, run
+  `.ai/scripts/jig init --hooks` once in each clone or worktree that has it and lacks the check
+  ([When git ignores the settings file](/configuration#when-git-ignores-the-settings-file)).
+</Warning>
+
+- **The upgrade names ignore lines your project lacks.** When `.gitignore` or `.gitattributes` misses a line Jig
+  expects, the run, its commit and its pull request say which. Jig does not write it: add the line, or leave it
+  commented to stop the reminder, then commit that and bring it to your main branch.
+- **On the staging flow, a pull request straight into your main branch is yours to merge.** Your agent's
+  `jig task merge-pr` now refuses it; you merge it with `--by human`. A change of the flow itself is the exception.
+- **A run without stops can now stop at a risky design.** It happens when a fresh reader returns the design twice, or
+  when no reader can answer. Usually there is no pull request then, because no code was written.
+
+What else to check is in [From 1.7.0 to 1.8.0](/upgrading#from-170-to-180).
+
+### What's new
+
+- **Your own fix on the upgrade branch no longer blocks the upgrade.** If a formatter of yours turns the upgrade's
+  pull request red, commit the fix there, push it and run `jig upgrade` again: it lists your commits and prints the
+  `jig upgrade --accept-commits <sha>` that takes them. A commit that changes a file Jig installed cannot be
+  accepted, so make the formatter skip those files instead. With `agent.git: merge` Jig takes your pushed commits
+  without asking and lists nothing, as a rule even one that changes such a file; with `upgrade.merge: human` you merge
+  the pull request yourself. Proven against stand-ins for GitHub and GitLab
+  ([how](/upgrading#a-fix-of-your-own-on-the-upgrade-branch)).
+- **Fix a reviewed pull request whose tasks are already closed.** The fixes become a task on the branch the pull
+  request already has (`jig task start <id> --on-branch <branch>`): only they are reviewed, and they go into the same
+  pull request. Proven against a stand-in forge
+  ([how](/working-with-tasks#when-the-pull-requests-tasks-are-already-closed)).
+- **In a run without stops, the author of a risky design no longer approves it.** A fresh agent reads a T3 or T4
+  design and decides whether work may start. This is an instruction to the agent: no script checks it, and it has not
+  been watched in a live run ([who approves](/autopilot#who-approves-a-risky-design)).
+- **On the staging flow, your agent learns before it writes that staging already changed the same file.** It sees
+  which merge or commit did it and says in its plan how the two will live together. It is a hint, refuses nothing, and has
+  run only in tests ([when staging already changed your files](/staging-flow#when-staging-already-changed-your-files)).
+- **The check after each edit works in a container that is already running.** That covers Laravel Sail, a compose
+  service, Lando and Devilbox; an edit never starts a container. It stays silent in DDEV, and in a task worktree whose
+  container mounts only the main checkout. It has not been tried on a live project whose container holds its tools
+  ([where the checks run](/configuration#where-the-checks-run)).
+- **Findings left for later come back by themselves.** When ten of them from finished tasks wait, or one has waited
+  30 days, housekeeping files one task with up to 15 of the oldest. Nothing starts it until you ask
+  ([the findings sweep](/working-with-tasks#the-findings-sweep)).
+- **An epic's pull request says where the result differs from the request.** Your agent marks such a decision in the
+  specification, and Jig lists the marked ones, so a reviewer does not take them for mistakes. Proven against a
+  stand-in forge ([epics](/concepts#epics)).
+- **Point a rule at code worth copying.** `jig knowledge exemplars add <id> <path>` names an example file, and the
+  agent gets it together with the rule. Whether this makes better code is not measured
+  ([which knowledge applies](/manual-control#ask-which-knowledge-applies)).
+- **The agent asks more of its own work.** A written rule of yours now outranks older code next door; a plan says how
+  big the change is and offers a split; an idea that drops a guarantee shows you the worst case before your yes; a
+  ticket with steps gets a test that walks them; and a review checks that what the texts promise is in the code.
+  These are instructions to the agent; no script checks them.
+- **A bug found after the merge is traced to the change that made it.** Your agent is told to write the bug down in
+  the task that fixes it, naming the commit and task it came from when it can show them. The next agent to change that
+  file is shown it.
+- **Every command answers `--help`, and `--files` takes a list with spaces.** `jig verify --files src/*.php` works as
+  typed; `jig context acknowledge` still wants commas ([run the checks](/manual-control#run-the-projects-checks)).
+- **Name a roadmap item without its handle.** `jig spec item move`, `check` and `file`, and `--after`, take a task id,
+  the item's name or its whole text as well as its `i-…` handle.
+- **A program can show where a task is on its route.** Each task in `jig task list --json` has `route`: its stages,
+  each passed, current, ahead or unknown (Jig has no record of it); `null` for a task with no class
+  ([Reading Jig as data](/reading-jig-as-data)).
+
+<Tip>
+  **Several agents waiting for each other's tests?** `jig config set verify.test_files_skip_wait true --local` lets a
+  `jig verify --files` that names only test files run beside a check of another checkout. It is a trial and off by
+  default. Leave it off where runs share a test database ([settings](/configuration#working-in-one-checkout)).
+</Tip>
+
+### Fixed
+
+- **Commands run side by side no longer lose each other's writes to a task.** In 8 rounds of parallel commands the
+  old version lost 6 of 32 findings and 5 of 32 appended pieces of documents; 20 rounds of the new one lost nothing.
+  When another command holds a task for more than 2 seconds, a write may be refused with "another jig command has been
+  writing to task …": run it again; a command that cannot be repeated writes anyway and warns you to check the task
+  ([what to do](/troubleshooting#projects-and-tasks)).
+- **On the staging flow, a task that renames the main branch is no longer merged without you.** Its pull request goes
+  into the main branch and waits for you, and so does one of a task started before the rename. Proven against a
+  stand-in forge.
+- **A server that never answers no longer hangs Jig.** A network call with a time limit now really ends at it. Tried
+  with real git against servers that stay silent.
+- **An autopilot run no longer stops because its reviewer mistyped a command.** After repeated refusals the reviewer
+  gets the right form of the command, and the run goes on.
+- **`--files` no longer passes over a path written from a subfolder.** Such a path, or one outside the project, is
+  refused with an explanation; `jig context` now understands `./src/a.ts` and absolute paths.
+- **A hook in a settings file your `.gitignore` hides is no longer taken for one you removed.** It is connected per
+  copy of the project, and Jig no longer commits a record of it.
+- **Housekeeping is quick again on a staging branch far ahead.** For a task branch 256 commits behind, in one real
+  project, the search for its squashed merge went from 11.5 s to 1.1 s. A squash with a binary file is now found too.
+- **`jig init` no longer damages a `.gitignore`.** It glued its first line to a last line that had no line break, and
+  added all its lines again to a file with Windows line endings.
+- **Edits to knowledge documents with Windows line endings are saved.** `jig knowledge paths add`, `stages add`,
+  `summary` and `reviewed` said they wrote such a document and changed nothing when the document did not have that
+  field yet.
+- **Jig no longer claims a version the project does not have.** When a repeated `jig init` keeps old files, the
+  manifest keeps the old version, and the run says so with the command to finish.
+- **Running `jig spec ship` again keeps the epic's `Deferred findings:`** in the pull request.
+- **Small things.** `jig queue next` says that a dependency is in progress or paused instead of `unknown`;
+  `jig status` no longer calls an untouched Jig section of `AGENTS.md` changed; `jig upgrade --json` run again still
+  lists the manual steps; `jig monitor` still shows a check that was cut off when another task's check ran at the same
+  time; and a verify script of your own under `set -e` no longer stops when the last file git lists is deleted from
+  disk.
+
 ## 1.7.0
 
 ### Upgrade
@@ -186,7 +294,9 @@ What else to check is in [From 1.4.0 to 1.5.0](/upgrading#from-140-to-150).
 - **A hook you delete stays deleted.** `.ai/manifest` now records that Jig connected the hook, so the
   next upgrade says `keep-removed` and leaves it out. A project has no such record before 1.4.0, so
   this upgrade adds the hook once even where you had removed it: delete its entry again afterwards.
-  If your project gitignores the runtime's file, read [Known issues](/known-issues) first.
+  If your project gitignores the runtime's file, see
+  [When git ignores the settings file](/configuration#when-git-ignores-the-settings-file): from 1.8.0 Jig connects the
+  hook there in each copy you ask it to.
 
 <Warning>
   **In Codex, approve the hook once.** Codex runs a new hook only after you approve it in `/hooks`,
@@ -369,8 +479,9 @@ Run `jig self-update`, then `jig upgrade` in each project; what else to do is in
   that had none, each ESLint, Prettier or Biome configuration it finds adds a manual step — add
   `.ai/scripts/**` to that tool's ignores — under `manual_steps` of `jig upgrade --dry-run --json` (run
   by the global `jig`) and under `Manual steps:` in the upgrade's commit. Jig does not edit your
-  configuration, and a fix committed on the upgrade branch still makes a second `jig upgrade` refuse
-  ([Known issues](/known-issues)).
+  configuration. A fix committed on the upgrade branch makes a second `jig upgrade` refuse
+  (unless `agent.git` is `merge`); from 1.8.0 you can accept it
+  ([A fix of your own](/upgrading#a-fix-of-your-own-on-the-upgrade-branch)).
 </Warning>
 
 ### What's new
