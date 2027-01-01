@@ -29,6 +29,19 @@ test("the finishing task's ship names the decisions, also without finishes_epic 
   assert.equal(r.rc, 0, r.all);
   has(r.out, "task ship: decisions that differ from the request named: 2\n");
   has(stub.createBody ?? "", BLOCK);
+  lacks(r.out, "may keep its old text");
+});
+
+test("the ship says the pull request already open may keep its old text, after it has said it is open", async (t) => {
+  const dir = await scene(t);
+  readyFin(dir, "T1");
+  const stub = new Stub(dir);
+  stub.existing = "https://github.com/example/example/pull/99";
+  stub.base = "staging";
+  const r = await taskShipRun(dir, stub);
+  const kept = "task ship: a pull request already open may keep its old text: check that it names them, and add by hand what is missing\n";
+  has(r.out, kept);
+  assert.ok(r.out.indexOf("(already open)") < r.out.indexOf(kept), r.out);
 });
 
 test("a task that finishes no epic takes no block", async (t) => {

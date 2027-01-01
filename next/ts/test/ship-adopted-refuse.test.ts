@@ -39,9 +39,10 @@ test("no open pull request refuses before the commit, and says whether one was m
 });
 
 test("a forge the project has but nobody is signed in to is one that does not say, not a project without a forge", async (t) => {
+  const why = "(gh is not signed in: gh auth status failed)";
   for (const [level, words] of [
-    ["merge", "could not say which pull request"],
-    ["push", "did not say whether auto-merge is on"],
+    ["merge", `could not say which pull request task/T-1 is on ${why}, so nothing was committed`],
+    ["push", `did not say whether auto-merge is on for a pull request of task/T-1 into main ${why}, and a push`],
   ] as const) {
     const dir = await staging(t);
     round(dir, "main");

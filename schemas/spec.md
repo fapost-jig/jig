@@ -298,7 +298,8 @@ task of a shared card from one with a card of its own.
 
 A decision of `spec.md` that departs from what was asked may open with `Differs from the request:`, as a `-` or `*`
 list item in any section, in any case of letters, bold allowed. The item runs to a blank line, a heading (`#` and a blank) or the next
-list item, a nested one included; its lines are joined by one space. The template's `<decision>` line is not one. The
+list item, a nested one included; its lines are joined by one space. As in Markdown, a line that opens with a number at
+least as far in as the item's text starts a list only when the number is 1; any other number goes on with the item. The template's `<decision>` line is not one. The
 marker is optional: a spec without it is finished as before, and no command asks for it.
 
 `jig spec epic <id> --finish` prints the marked decisions under `Decisions that differ from the request:` and refuses,
@@ -306,7 +307,9 @@ removing nothing, while those on disk are not the ones the pull request's text w
 ship` of the final pull request, and on the staging flow `jig task ship` of the finishing branch and `jig task promote`,
 add under the same heading each marked decision the text does not hold yet as a line of its own. `spec ship` adds them
 to the commit too while the removal is still to be committed. A pull request already open keeps its text, except one that `spec ship` or
-`task ship` turns into a draft or out of one, whose text it replaces. They are not leftovers.
+`task ship` turns into a draft or out of one, whose text it replaces. A command that named them for a pull request that
+kept its text then says `<command>: a pull request already open may keep its old text: check that it names them, and add
+by hand what is missing`. They are not leftovers.
 
 ## Leftovers and closing a spec
 

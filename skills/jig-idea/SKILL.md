@@ -360,6 +360,13 @@ item is checked later by `jig spec done`, called from consolidation — never by
   stage the removal (and, on a release epic, the bump), then go on with the task's route: `jig task ship`, never
   `jig spec ship`. A fault the test finds is fixed in this task. "Prepare for prod" is the person's, unattended too.
 
+- **The epic moved after `--finish` removed its spec** (either flow), and you merge it into the branch you finished on, as
+  when the ship says the epic has commits this branch does not have. A conflict in the removed spec means something was
+  written there since, and `git rm` would lose it: take the epic's spec back (`git checkout origin/epic/<id> --
+  .ai/specs/<id>`), then put back by hand the marks this branch had (`git show "$(git log -1 --format=%H --diff-filter=D
+  HEAD -- .ai/specs/<id>/spec.md)^:.ai/specs/<id>/spec.md"` shows them), commit the merge, run `--finish` again and check
+  that the list it prints holds the marks of both sides.
+
 - **Finishing an epic** otherwise, when the human says every phase is in: merge the latest default branch
   into the epic and run `jig spec epic <id> --finish` on it (or on a branch cut from it: the
   epic may be protected like the default branch, and nothing here pushes to it). It removes the spec — its decisions are

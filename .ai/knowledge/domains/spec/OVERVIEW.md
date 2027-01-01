@@ -11,7 +11,7 @@ paths:
   - "templates/spec/**"
   - "skills/jig-idea/**"
   - "skills/jig-release/**"
-reviewed_at: 2026-12-31
+reviewed_at: 2027-01-01
 ---
 # Spec
 
@@ -67,7 +67,8 @@ them. Why they exist and why they are not knowledge is ADR-0035; the file format
   the marked items of spec.md, from git where the spec is removed. `spec epic --finish` prints them and refuses marks
   git does not hold; `spec ship` here, and `task ship` and `task promote` in `core/task`, add them to the pull
   request's text. It imports nothing of `core/task`. `removedRef` tells where a removed spec is read from, for `--reopen`
-  and `spec ship` too (`spec done` only asks whether it was removed, by a log of its own); it compares a merge with its first parent, so a removal made inside a merge is found.
+  and `spec ship`, and `spec done` asks it whether the spec was removed here; it compares a merge with its first parent, so
+  a removal made inside a merge is found.
 - The phase plan (`jig spec plan <id> --phase <n>`): each wave of a phase with its items, their tasks
   and states, what earlier waves still hold, and which tasks may start under the strict-wave rule a
   phase run follows. The waves grammar and the matching rule are in `schemas/spec.md`.

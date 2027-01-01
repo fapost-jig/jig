@@ -36,6 +36,14 @@ test("the promotion of the finishing task names them, in a given body too, and w
   await send(p, sendInput(dir, { id: "FIN", tip, osha: tip, sh: "abc1234", epics: finishes }));
   has(p.out(), "task promote: decisions that differ from the request named: 2\n");
   has(forge.createBody ?? "", `\n\n${BLOCK}`);
+  lacks(p.out(), "may keep its old text");
+
+  const open = new PromoForge();
+  open.openMain = "https://github.com/example/example/pull/7\n";
+  const again = promoteRun(dir, { forge: open });
+  await send(again, sendInput(dir, { id: "FIN", tip, osha: tip, sh: "abc1234", epics: finishes }));
+  has(again.out(), "(already open)\n");
+  has(again.out(), "task promote: a pull request already open may keep its old text: check that it names them");
 
   writeFile(dir, "body.md", `Mine.\n${FIRST}\n`);
   const given = new PromoForge();

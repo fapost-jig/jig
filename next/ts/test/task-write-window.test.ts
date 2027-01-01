@@ -10,7 +10,7 @@ import { stateValue } from "../src/core/storage/flat.ts";
 import { taskFinding } from "../src/core/task/ledger.ts";
 import { taskPause, taskResume } from "../src/core/task/pause.ts";
 import { git } from "./kit.ts";
-import { DIR, FINDINGS, STATE, addLine, atGit, ledgerLine, project, quiet, text } from "./task-write-kit.ts";
+import { DIR, FINDINGS, STATE, addLine, atClock, atGit, ledgerLine, project, quiet, text } from "./task-write-kit.ts";
 
 const key = (dir: string, k: string): string | undefined => stateValue(text(dir, STATE), k);
 
@@ -64,4 +64,27 @@ test("pause --stash leaves a pause made while it stashed, and names its own stas
   const sha = git(dir, "rev-parse", "stash@{0}").trim();
   assert.equal(message, `task pause: already paused: T-1; your changes are in the stash ${sha}, take them back with: git stash apply ${sha}`);
   assert.equal(key(dir, "paused_stash"), OTHER);
+});
+
+test("resume says a pause another command ended meanwhile is ended, not that it was paused again", async (t) => {
+  const lifted = (dir: string): void => fs.writeFileSync(path.join(dir, STATE), text(dir, STATE).replace(/^paused.*\n/gm, ""));
+  const refused = async (dir: string, ctx: Parameters<typeof taskResume>[0], words: string): Promise<void> => {
+    await assert.rejects(taskResume(ctx, ["T-1"], quiet), (e) => {
+      assert.ok(e instanceof JigError && e.code === "stale-revision", String(e));
+      assert.equal(e.message, words);
+      return true;
+    });
+    assert.equal(key(dir, "paused"), undefined);
+  };
+  const words = "task resume: T-1 is not paused any more: another command ended its pause meanwhile";
+
+  const stashed = project(t);
+  fs.writeFileSync(path.join(stashed, "sample"), "changed\n");
+  await taskPause(atGit(stashed, "nothing", quiet), ["T-1", "--stash"], quiet);
+  const sha = git(stashed, "rev-parse", "stash@{0}").trim();
+  await refused(stashed, atGit(stashed, "stash apply", () => lifted(stashed)), `${words}; the stash ${sha} is applied here`);
+
+  const bare = project(t);
+  await taskPause(atGit(bare, "nothing", quiet), ["T-1"], quiet);
+  await refused(bare, atClock(bare, () => lifted(bare)), words);
 });

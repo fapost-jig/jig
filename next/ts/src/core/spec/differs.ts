@@ -13,6 +13,7 @@ import { HEADING_LINE } from "./roadmap.ts";
 export const DIFFERS_HEADING = "Decisions that differ from the request:";
 
 const ITEM = /^[ \t]*(?:[-*+]|\d+[.)])(?:[ \t]+|$)/;
+const NUMBER = /^([ \t]*)(\d+)[.)]/;
 const MARK = /^[ \t]*[-*][ \t]+(\*\*)?differs from the request(:\*\*|\*\*:|:)[ \t]*/i;
 
 /** The marked decisions of a spec.md, each one line of text without its marker. */
@@ -22,20 +23,36 @@ export function differing(spec: string): string[] {
   for (let i = 0; i < lines.length; i++) {
     const m = MARK.exec(lines[i] as string);
     if (m === null) continue;
+    // Where the item's text starts: a number further in than that begins a list only when it is 1, as Markdown has it.
+    const column = (/^[ \t]*[-*][ \t]+/.exec(lines[i] as string) as RegExpExecArray)[0].length;
+    const wrapped = (l: string): boolean => {
+      const n = NUMBER.exec(l);
+      return n !== null && (n[1] as string).length >= column && Number(n[2]) !== 1;
+    };
     const parts = [(lines[i] as string).slice(m[0].length)];
     while (i + 1 < lines.length) {
       const next = lines[i + 1] as string;
-      if (next.trim() === "" || HEADING_LINE.test(next.trimStart()) || ITEM.test(next)) break;
+      if (next.trim() === "" || HEADING_LINE.test(next.trimStart()) || (ITEM.test(next) && !wrapped(next))) break;
       parts.push(next);
       i++;
     }
     let item = parts.map((p) => p.trim()).filter((p) => p !== "").join(" ");
-    // Bold opened before the marker and closed only at the item's end.
-    if (m[1] !== undefined && m[2] === ":") item = item.replace(/\*\*$/, "");
+    // Bold opened before the marker and closed further on: its closing half goes.
+    if (m[1] !== undefined && m[2] === ":") item = withoutClosing(item);
     // The template's own line is not a decision.
     if (item !== "" && !item.startsWith("<decision>")) out.push(item);
   }
   return out;
+}
+
+/**
+ * <item> without the `**` that closes a bold opened before it: the first outside backticks where it can close one, with
+ * text before it (not the `/` of a glob) and a space, punctuation or the end after it; else the one the item ends with.
+ */
+function withoutClosing(item: string): string {
+  const first = [...item.matchAll(/`[^`]*`|\*\*/g)].find((m) => m[0] === "**")?.index;
+  if (first !== undefined && /[^\s/]$/.test(item.slice(0, first)) && /^($|[\s\p{P}])/u.test(item.slice(first + 2))) return item.slice(0, first) + item.slice(first + 2);
+  return item.replace(/\*\*$/, "");
 }
 
 /** The block that adds to <body> each of <lines> it does not hold as a line of its own yet; "" when it holds all. */
@@ -44,6 +61,9 @@ export function differsTail(lines: readonly string[], body: string): string {
   const missing = [...new Set(lines)].map((l) => `- ${l}`).filter((l) => !held.has(l.trimEnd()));
   return missing.length === 0 ? "" : `${body === "" || body.endsWith("\n") ? "" : "\n"}\n${DIFFERS_HEADING}\n${missing.map((l) => `${l}\n`).join("")}`;
 }
+
+/** What a ship says after naming them in a pull request that was already open and kept the text it had. */
+export const differsCheck = (who: string): string => `${who}: a pull request already open may keep its old text: check that it names them, and add by hand what is missing\n`;
 
 /** The number of decisions a `differsTail` block names. */
 export function differsNamed(tail: string): number {

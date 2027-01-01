@@ -77,3 +77,28 @@ test("the block holds only the lines the text does not have, a person's CRLF asi
   assert.equal(differsTail([], "Title\n"), "");
   assert.equal(differsTail(["one"], "Title"), `\n\n${HEADING}\n- one\n`, "a title with no line end stays a line of its own");
 });
+
+test("a wrapped line that opens with a number goes on with the item unless it is 1 or stands left of the item's text", () => {
+  const one = (next: string): string[] => differing(`- Differs from the request: one token; because the contract ends in\n${next}\n`);
+  assert.deepEqual(one("  2026. Then a review."), ["one token; because the contract ends in 2026. Then a review."]);
+  assert.deepEqual(one("      12) more"), ["one token; because the contract ends in 12) more"]);
+  for (const next of ["  1. a list of its own", "  01) a list of its own", " 2026. left of the text", "2. the next item", "  - why"]) {
+    assert.deepEqual(one(next), ["one token; because the contract ends in"], next);
+  }
+});
+
+test("one stray ** goes with a bold opened before the marker: the closing one, and bold of the item's own stays", () => {
+  const of = (rest: string): string | undefined => differing(`- **Differs from the request: ${rest}`)[0];
+  assert.equal(of("one token** - asked: two"), "one token - asked: two");
+  assert.equal(of("one token** - asked: **two**"), "one token - asked: **two**");
+  assert.equal(of("match `src/**` only; asked: all files**"), "match `src/**` only; asked: all files");
+  assert.equal(of("match src/** only**"), "match src/** only");
+  assert.equal(of("match `src/**`** - asked: all"), "match `src/**` - asked: all");
+});
+
+test("the ** that goes is the one that can close the bold before the marker, else the one the item ends with", () => {
+  const of = (rest: string): string | undefined => differing(`- **Differs from the request: ${rest}`)[0];
+  assert.equal(of("use **one** token; asked: two**"), "use **one** token; asked: two");
+  assert.equal(of("2**10 rows, not 2**12**"), "2**10 rows, not 2**12");
+  assert.equal(of("one token** - asked: **two**"), "one token - asked: **two**");
+});

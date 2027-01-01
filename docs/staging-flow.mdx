@@ -119,7 +119,14 @@ the staging branch once CI passed and the review rule allows, while specificatio
 and promotion still stop at a pull request for you (a Jig upgrade goes by `upgrade.merge`,
 [not by this](/upgrading#where-the-upgrade-works-and-who-merges-it)). Not set, `agent.git` answers
 everywhere, as before. A task of an epic and a task that changes the git flow itself go into their
-own base, and `agent.git` decides those; the task that finishes an epic goes into staging like any other. These settings limit what Jig does for your agent: an agent
+own base, and `agent.git` decides those; the task that finishes an epic goes into staging like any other. A task that
+changes `git.base_branch` goes into your main branch, and merging that pull request is yours: staging has not seen it. While
+auto-merge is on for the branch's pull request into it, the ship refuses instead of pushing. A task started before the name
+changed still records the old one and is held the same way, and with an epic along it is refused: the epic reaches the new
+base branch with its finishing task. A task that changes the flow and the name together goes by the flow change: into its
+base, as on the direct flow, and refused with an epic along. Your agent's `jig task merge-pr` does not merge any of these
+held pull requests; `--by human` does.
+These settings limit what Jig does for your agent: an agent
 that bypasses Jig (`gh pr merge`) is held only by the "Jig first" rules in your project's
 instructions and by the forge's branch protection.
 

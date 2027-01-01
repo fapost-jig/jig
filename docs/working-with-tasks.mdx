@@ -306,8 +306,8 @@ GitHub or GitLab gets only the push. When Jig cannot ask the one it has, for exa
 it does not send the fixes at `pr` and `merge`. At the level `merge` it merges
 that pull request as it would any task's, but leaves some to you: one that brings an epic and, on the
 [staging flow](/staging-flow), any into the staging or the main branch. While auto-merge is on for the
-branch's pull request into main there, the ship refuses instead of pushing: GitHub or GitLab would merge fixes
-staging has not seen.
+branch's pull request into main there, the ship refuses instead of pushing, at the level `push` too: GitHub or
+GitLab would merge fixes staging has not seen. It refuses the same way when Jig cannot ask whether auto-merge is on.
 </Accordion>
 
 ### See where a task stands

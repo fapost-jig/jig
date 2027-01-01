@@ -10,7 +10,7 @@ domains:
 paths:
   - "skills/jig-setup/**"
 summary: Why a task whose pull request goes into the staging branch has its own personal git level, agent.git_staging, resolved in the one ship resolver, and why autopilot.git, when set, still answers for a run.
-reviewed_at: 2026-12-25
+reviewed_at: 2027-01-01
 ---
 # A task landing on the staging branch has its own git level, agent.git_staging
 
@@ -102,3 +102,9 @@ key where they read the level of staging work. `jig-setup` asks about it only on
 > at the pull request, and the agent lands it when the person asks, with `jig task land <id> --asked
 > "<words>"`; below `pr` and in an unattended run it does not
 > (adr-20261225-the-agent-lands-below-merge-at-the-persons-word).
+
+> **Amendment (2027-01-01, task JIG-59-ship-deferred-findings).** `jig task merge-pr` without `--by human` no longer merges
+> a pull request into the base branch of a staging flow, unless it changes the flow itself: `jig task ship` leaves that
+> merge to the human, and the agent's other command must not do what ship held back. It is refused `wrong-flow`, naming the
+> command with `--by human`. So "takes a staging-flow task whose pull request went into the base" holds for the person,
+> and for the agent only when the task changes the flow (adr-20261111-in-the-staging-flow-a-task-ships-into-the-staging-branch).

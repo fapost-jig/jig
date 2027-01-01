@@ -95,7 +95,7 @@ need to tell it apart (`already-filed`, out of `already-exists`); the release no
 | `forge-refused` | the forge refused the merge, or the repository allows no merge method the landing needs, or the pull request's head is not the commit that was shipped: branch protection, a required review, rights. `message` holds the forge's first line. Nothing was forced |
 | `no-pull-request` | the task has no pull request to act on |
 | `pull-request-closed` | the task's pull request is closed unmerged (`jig task request-review`: or merged, where nobody is asked to review any more) |
-| `wrong-flow` | the command does not apply to the task in this project: not on a sound `staging` flow, cut from a base other than `git.base_branch`, or `git.staging_land: external`; `jig task land` on a pull request that goes into another branch than the staging branch (`pr_into`, or the forge's base when `pr_into` is not recorded; into the base branch `message` names `jig task merge-pr <id> --by human`); `jig task merge-pr` on a pull request that goes into the staging branch (the local guard for a task whose `pr_into` is empty or the staging branch, the forge's base after it; `message` names `jig task land <id> --by human`) |
+| `wrong-flow` | the command does not apply to the task in this project: not on a sound `staging` flow, cut from a base other than `git.base_branch`, or `git.staging_land: external`; `jig task land` on a pull request that goes into another branch than the staging branch (`pr_into`, or the forge's base when `pr_into` is not recorded; into the base branch `message` names `jig task merge-pr <id> --by human`); `jig task merge-pr` on a pull request that goes into the staging branch (the local guard for a task whose `pr_into` is empty or the staging branch, the forge's base after it; `message` names `jig task land <id> --by human`), and without `--by human` on one into the base branch of a staging flow, unless it changes the flow itself: merging it is the human's (`message` names `jig task merge-pr <id> --by human`) |
 | `not-ready` | `jig task land --by human`: the ship's gates do not pass (the knowledge decision, a blocking finding, the review receipt, the route's records); `message` is their text |
 | `not-shipped` | the task's branch is not on origin as shipped: it has commits origin does not, or origin has no such branch |
 | `notes-stale` | a release's notes no longer reach the base's tip, found right before the merge (`jig task merge-pr` on a pull request that raises the version) |
@@ -1282,7 +1282,8 @@ is sent.
 `jig task merge-pr <id> [--by human] [--revision <n>] [--json]` merges the task's pull request into its
 own base on the forge: the direct flow's, or an epic task's, where `jig task land` is the staging
 flow's. (`jig task merge` is another command, which merges task branches.) On a staging flow a task whose pull request went
-into the base is accepted; a pull request that goes into the staging branch (as `pr_into` says, or as the
+into the base is accepted with `--by human`, and without it only when it changes the flow itself: merging a promotion is the
+human's (`wrong-flow`, naming the command with `--by human`); a pull request that goes into the staging branch (as `pr_into` says, or as the
 forge says once it is read) is refused `wrong-flow`, naming `jig task land <id> --by human`. The forge is
 read now, once, in this order, each a refusal that names its reason: merged (the outcome is
 `already-merged`, and the close below follows), closed, draft, conflict, mergeability unknown, review
