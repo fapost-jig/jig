@@ -1,8 +1,8 @@
 # Self-improvement — Jig learns from its own tasks
 
 Summary: Jig measures what each task costs and why review finds what implementation missed, turns
-repeated misses into rules and checks that act before review, and keeps or drops each improvement
-by its numbers — so code is right the first time, and the numbers show it.
+repeated misses into rules and checks that act before review, and shows the numbers a person judges
+an improvement by — so code is right the first time, and the numbers show it.
 
 Depth: normal — most of the shape was settled in the conversation that filed the tasks; the spec
 gathers them into one plan and tests the assumptions they share. The independent failure hunt was
@@ -39,8 +39,8 @@ proactive about it, not only learn after the fact.)
   (2026-12) and that alone changed which model runs which stage.
 - What is true when the work is done: in most T2 tasks the first review finds no P0–P2. It is
   measured by two numbers — the share of T2 tasks with no P0–P2 at the first review, and the median
-  number of review rounds — and every improvement carries the effect it is expected to have and is
-  kept or dropped by what the numbers show.
+  number of review rounds — and an improvement says in its pull request what effect it is expected to
+  have; a person keeps or drops it.
 
 ## Stress test
 
@@ -49,15 +49,14 @@ proactive about it, not only learn after the fact.)
   a bug after merge can be traced to the task that made it — the agent takes a candidate commit from
   `git blame`, confirms it by reading, and finds that commit's task.
 - The main trade-off: every new step — a plan check, a check on every edit — costs tokens and time.
-  It stays only if the numbers show it saves more than it costs.
+  A person judges by the numbers whether it saves more than it costs; Jig gives no verdict.
 - The weakest point: the agent that reviews is part of the same harness. A reviewer that records
   fewer findings improves the number without improving the code. The headline numbers are built on
   what the agent does not control — a colleague's comments, bugs after merge, red CI — and the
   agent's own findings are secondary. Hardening against gaming comes last, after it works.
 - Failure modes — cause, what breaks, the signal that shows it: rules pile up and the context grows
   until it hurts the work (the context size per stage grows while first-review findings do not
-  fall); a small project never collects enough tasks to judge a hypothesis (verdict "not enough
-  data", nothing accepted or removed); a lesson from a client project carries the client's code
+  fall); a lesson from a client project carries the client's code
   into a public repository (prevented: nothing is sent on its own).
 - Other shapes considered, and why this one: an analysis run on one task only — rejected, one case
   is noise and patterns need several tasks; keeping whole closed tasks for analysis — rejected,
@@ -69,8 +68,7 @@ proactive about it, not only learn after the fact.)
   The extract journal; per-task metrics; past findings in context; checks on every edit; the
   missed-findings analysis; tests that fail first; a plan check in a fresh context; exemplars in
   knowledge; a lesson's way from a client project into Jig; tracing a bug after merge to its task;
-  rule-to-check; a context budget; stuck detection; hypotheses with verdicts; `jig-improve`, one
-  skill that runs all of it.
+  rule-to-check; a context budget; stuck detection; `jig-improve`, one skill that runs all of it.
 - Not doing: dropping review automatically when the numbers are good — a decision of its own, once
   the numbers exist. Charts in Jig UI — a Jig UI task, when the owner asks for it.
 
@@ -105,9 +103,8 @@ proactive about it, not only learn after the fact.)
   after its rule was accepted means the rule does not work: the proposal is to rewrite it or turn it
   into a check, never a second rule. What the person declined is not proposed again until new
   findings with the same reason arrive.
-- **Every improvement is a hypothesis.** A rule, a check or a new step records the effect it is
-  expected to have; after N tasks `jig-improve` reads the verdict — it worked, it did not, or not
-  enough data — and proposes keeping or removing it. "Not enough data" changes nothing.
+- **An improvement says what it should change.** A rule, a check or a new step names, in its pull
+  request, the effect it is expected to have. Jig gives no verdict on it (Set aside).
 - **Proposals reach their owner without bypassing them.** A rule or convention for the project is a
   proposed knowledge document, accepted by the person through `jig-accept`. A gap in Jig itself is a
   Jig task; from a client project its text is written without code, paths or names — the class of
@@ -117,8 +114,6 @@ proactive about it, not only learn after the fact.)
 
 ## Open questions
 
-- N, the number of tasks before a hypothesis is judged, and the window's length — what the
-  verdicts' reliability depends on. Settle in `jig-improve`'s design with the first numbers.
 - Where Jig sends a lesson from a client project: an issue in Jig's repository, or a file the
   person sends — what the path of the second rhythm depends on.
 - Whether the missed-findings analysis is its own skill or grows into `jig-improve`.
@@ -146,6 +141,12 @@ proactive about it, not only learn after the fact.)
   transcripts) — set aside: mostly ordinary work (domain-measure, "Considered and
   not built"); reopen when `lesson-into-jig` gives such a lesson a path into Jig, or a recount again finds
   many commands Jig did not understand.
+- Hypotheses with verdicts (`improvement-hypotheses`) — set aside 2027-01-01 by the owner: with 20 tasks
+  on each side only an improvement of about two times shows, and in half of the cases; the numbers also
+  drift on their own, as skills and models change many times within one window. Reopen when improvements are
+  judged as a batch, a release at a time, or when a number steadier than findings at the first review exists.
+- A list of rules that caught nothing (`context-budget`) — set aside 2027-01-01: a rule that works leaves
+  no finding, and the list would name 221 of 236 documents. Reopen when a finding records the rule it broke.
 - unexplored: charts in Jig UI over `jig metrics --json`.
 - unexplored: how this spec meets `agent-boundaries` (what an agent may do without asking).
 
