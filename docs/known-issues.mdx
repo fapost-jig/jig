@@ -95,20 +95,6 @@ Nothing is pushed before it.
 **What to do instead.** Bring tasks into an epic with `jig task ship`, from the clone that ran them,
 and merge their pull requests with a merge commit.
 
-{/* Closed by the sweep that takes finding F10 of review-blocks-only-on-defects (deferred): removed once `jig spec ship` run again on finish/<spec> keeps the finishing task's Deferred findings block in the pull request. */}
-### Running `jig spec ship` again can drop an epic's deferred findings from its pull request
-
-**What you see.** On the direct flow, `jig spec ship` lists the P2 and P3 findings the epic's
-finishing task left for later under `Deferred findings:` in the final pull request. Run it again from
-`finish/<spec>` while that pull request is a draft — a major release, or a finish shipped with
-`--draft` — and the description is replaced by one without that block.
-
-**What it costs.** The pull request no longer names the findings left for later. They stay in the
-task's ledger, and `jig task findings --deferred` still lists them.
-
-**What to do instead.** Before the merge, check that the epic's pull request still carries
-`Deferred findings:`, and paste the lines from `jig task findings --deferred` back if it does not.
-
 {/* No task closes this yet (skills/jig-autopilot/SKILL.md §7: "not yet seen in a run"); whoever files one names it here. Removed once a set run with autopilot.runner: session shows what the app does with such a start, and what differs is fixed. */}
 ### A session start the app turns into a card has not been seen in a set run
 
@@ -170,6 +156,17 @@ latest commit's subject as its title instead of the staging merge request's.
 **What to do instead.** Check the merge request list on GitLab after the first promotion, and give
 the title yourself with `--title` if it is not the one you want.
 
+{/* Closed by the sweep that takes finding F7 of JIG-59-ship-deferred-findings (deferred): removed once `jig task merge-pr` fetches the pull request's head before judging it. */}
+### `jig task merge-pr` can refuse a change of the git flow
+
+**What you see.** On the staging flow, your agent's `jig task merge-pr` refuses a task that changes the
+flow itself when its pull request got a commit on the forge that your clone does not have.
+
+**What it costs.** The pull request stays open. Nothing is lost.
+
+**What to do instead.** Run `git fetch` and try again, or merge it yourself with
+`jig task merge-pr <id> --by human`.
+
 {/* Closed by task staging-flow-field-check: removed once each assumption below is confirmed on a real project, or becomes an entry or a fix of its own. */}
 ### The staging flow has run on one real project, on GitHub only
 
@@ -182,6 +179,8 @@ merge holding a pull request's head into its base marks the pull request merged 
 GitHub, not checked); that a CI runner can run `jig task promote` with `git`, `gh` or `glab` and a
 forge token; and that the forge offers the auto-merge `git.promote_merge: auto` relies on. GitLab's
 staging and promotion paths are in the entries above and below.
+What 1.8.0 adds has run only in tests: naming the files staging already changed, and holding the pull request of a task
+that renames the main branch.
 
 **What it costs.** If one does not hold, a step stops where it would go on: a landing push is
 refused, a CI job cannot promote, or a pull request stays open and the task stays parked for
@@ -190,7 +189,7 @@ refused, a CI job cannot promote, or a pull request stays open and the task stay
 **What to do instead.** Watch the first tasks through the flow: the pull request on the forge after
 a conflicting landing, and the first promotion from your pipeline. Each stop says what to do by hand.
 
-{/* Closed by task gitlab-merge-and-post-check: removed once posting a review, requesting a reviewer, real approvals, a held-back merge request and a merge have run against a real GitLab project and what differs is fixed. */}
+{/* Closed by task gitlab-merge-and-post-check: removed once posting a review, requesting a reviewer, real approvals, a held-back merge request, a merge and the three additions of 1.8.0 named below have run against a real GitLab project and what differs is fixed. */}
 ### GitLab's posting, approval and merge paths have not run on a real project
 
 **What you see.** Nothing different, as far as is known. Jig's reads of GitLab and the opening of a
@@ -209,6 +208,8 @@ checked either: the project tried has none, and none of its merge requests ever 
 `jig pr reviewers` read only the project's members, not who reviewed before. A merge request held
 back by a conflict, a required pipeline or a missing approval was not seen either: Jig reads each
 of these from GitLab's `detailed_merge_status`. Only gitlab.com was tried, not a self-managed GitLab.
+Three additions of 1.8.0 have not met a real GitLab either: `jig upgrade --accept-commits`, fixes sent to an open merge
+request with `jig task start --on-branch`, and the list of decisions that differ from the request.
 The promotion paths (`jig task promote`, auto-merge, whether GitLab marks a staging merge request
 merged) belong to the entries above.
 

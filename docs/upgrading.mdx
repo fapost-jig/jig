@@ -360,6 +360,9 @@ Whether they go in is a person's decision. To accept exactly these (jig/upgrade-
 Otherwise review and merge the branch yourself, or move those commits to another branch and run `jig upgrade` again.
 ```
 
+With `agent.git: merge` Jig takes your pushed commits without asking and lists nothing, as a rule even
+one that changes a file Jig installed; with `upgrade.merge: human` you merge the pull request yourself.
+
 `jig upgrade --accept-commits <sha>` takes the branch with those commits: it waits for CI on that
 commit and merges it, as for any upgrade. Run it with the `jig` on your machine, as printed: the
 project's own copy is the old one until the upgrade is merged. An agent runs it only after you have
@@ -821,6 +824,46 @@ It skips a branch, and says why and what to do, when:
 
 Run it again when the reason is gone. Skips are not failures: the exit status is 0.
 
+## From 1.7.0 to 1.8.0
+
+Run `jig self-update`, then `jig upgrade` in each project. The upgrade itself converts nothing.
+
+**What you may have to do.**
+
+- If your project's `.gitignore` hides `.claude/settings.json` or `.codex/hooks.json`, run
+  `.ai/scripts/jig init --hooks` in each clone or worktree where the check after each edit is missing. Do it once the
+  upgrade is merged and that copy has it. For new worktrees, name the files in `worktree.carry`, and each gets a copy
+  from the main checkout
+  ([When git ignores the settings file](/configuration#when-git-ignores-the-settings-file)).
+- If the run says `.gitignore does not cover …` or `.gitattributes does not pin …`, add the lines it names, or leave
+  them commented (`# <line>`) to stop the reminder, then commit that and bring it to your main branch. They are also under `Manual steps:` in the upgrade's
+  commit and pull request.
+- Bring your open branches up once the base carries 1.8.0: `jig upgrade --branches`
+  ([Branches still on the old Jig](#branches-still-on-the-old-jig)). Jig 1.8.0 locks a task while it writes to it; a
+  branch still on 1.7.0 does not know the lock, and two commands writing to one task can still lose a write there.
+- To accept commits of your own on the upgrade's branch, use the `jig` on your machine, as the message prints it. The
+  project's own 1.7.0 copy answers `--accept-commits` with an unknown argument
+  ([A fix of your own on the upgrade branch](#a-fix-of-your-own-on-the-upgrade-branch)).
+
+**What you will notice.**
+
+- On the [staging flow](/staging-flow#ship-and-land), your agent's `jig task merge-pr` refuses a pull request into the
+  main branch, unless the task changes the flow itself. You merge it with `jig task merge-pr <id> --by human`.
+- A run without stops can stop at a T3 or T4 design, when a fresh agent returned it twice or could not answer
+  ([Who approves a risky design](/autopilot#who-approves-a-risky-design)).
+- `--files` takes paths from the repository's root. A path that exists only from the folder you stand in, or lies
+  outside the project, is refused instead of being passed over.
+- A command that writes to a task may be refused with "another jig command has been writing to task …" when another one
+  holds that task for more than 2 seconds: run it again. A command that cannot be repeated writes anyway and warns you
+  to check the task.
+- With `agent.git: merge`, `jig upgrade` now also refuses an upgrade branch that differs here and on origin, or on
+  which Jig's own commits disagree about its files. The message says what to do.
+- Housekeeping may file a task named `findings-sweep-<date>`. It waits until you ask for it
+  ([the findings sweep](/working-with-tasks#the-findings-sweep)).
+- `jig task set <id> status ready` warns when a task of class T2 or above has no readable "What can break" table.
+- For programs: each task in `jig task list --json` has `route`, and `hooks` of `jig upgrade --json` can say
+  `keep-ignored`. `jig upgrade --json` can answer `branch-diverged`, and a write to a task `write-busy`.
+
 ## From 1.6.0 to 1.7.0
 
 Run `jig self-update`, then `jig upgrade` in each project. The upgrade itself converts nothing.
@@ -945,8 +988,8 @@ Nothing needs converting.
   trailing comma is not edited; the lines to add are under `Manual steps:`
   ([A check after each edit](/configuration#a-check-after-each-edit)).
 - **If your project gitignores `.claude/settings.json` or `.codex/hooks.json`**, 1.4.0 writes the hook
-  into your own copy and commits its record, which a colleague's clone reads as a hook removed. A later Jig
-  ignores that record: upgrade, then run `.ai/scripts/jig init --hooks` in each copy that wants the hook
+  into your own copy and commits its record, which a colleague's clone reads as a hook removed. Jig 1.8.0 and later
+  ignore that record: upgrade, then run `.ai/scripts/jig init --hooks` in each copy that wants the hook
   ([When git ignores the settings file](/configuration#when-git-ignores-the-settings-file)).
 
 **What you will notice.**

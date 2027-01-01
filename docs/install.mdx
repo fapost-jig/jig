@@ -251,14 +251,16 @@ files. That first saved version is needed before Jig can start tasks on separate
 
   For an existing repository, run only `jig init`, review the diff, and stage the setup files
   explicitly — `.claude/settings.json` and `.codex/hooks.json` among them when `jig init` connected its
-  hook there, or your colleagues' clones read the hook as removed. Do not include unrelated changes in the setup commit.
+  hook there, or your colleagues' clones read the hook as removed. Leave out a file your `.gitignore` hides: there
+  each copy connects the hook for itself ([how](/configuration#when-git-ignores-the-settings-file)). Do not include unrelated changes in the setup commit.
 </Accordion>
 
 <Accordion title="For developers: what project setup adds">
   `jig init` adds `.ai/` (knowledge, configuration, scripts), skills in `.claude/skills/` and
   `.codex/skills/`, and entries in `.gitignore` and `.gitattributes`. It connects the check after
   each edit in `.claude/settings.json` and `.codex/hooks.json` — creating a missing file, adding one
-  entry to an existing one — and records that it did in `.ai/manifest`
+  entry to an existing one — and records that it did in `.ai/manifest`,
+  except for a file your `.gitignore` hides
   ([A check after each edit](/configuration#a-check-after-each-edit)). It creates `AGENTS.md` and
   `CLAUDE.md` only when absent. It detects verification profiles from manifests such as
   `package.json`, `composer.json`, and `pyproject.toml`.

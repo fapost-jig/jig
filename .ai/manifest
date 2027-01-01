@@ -1,10 +1,10 @@
 # jig manifest. Do not edit by hand; maintained by `jig init` and `jig upgrade`.
-jig.version: 1.7.0
+jig.version: 1.8.0
 jig.source: .
 jig.mode: link
-installed_at: 2026-12-27
+installed_at: 2027-01-01
 adapters: [claude, codex]
-instructions.section: 16dddbd3bf0b114ae1af9db9e416f46fc399963c AGENTS.md
+instructions.section: 7000af31cdf78cdb8569050d7dcc56acd951a3de AGENTS.md
 hook.claude.check-on-edit: 59a646b84c2dd44eff127619f4f5f242c436f933 .claude/settings.json
 hook.codex.check-on-edit: e3b310ebbcfe691f705240d45b5ad0ad77c4913b .codex/hooks.json
 ---
