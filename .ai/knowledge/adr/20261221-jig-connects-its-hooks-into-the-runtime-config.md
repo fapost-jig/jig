@@ -18,8 +18,10 @@ paths:
   - next/ts/src/core/doctor/doctor.ts
   - next/ts/src/core/housekeeping/branches.ts
   - next/ts/src/core/install/hook-connected.ts
+  - next/ts/src/core/install/init-hooks.ts
 summary: Why jig init and jig upgrade connect check-on-edit into the runtimes' own settings files themselves (one new group, no other byte changed), remember a removal in the manifest header, and leave the session hooks behind a flag; replaces ADR-0024's never-edits rule.
 supersedes: adr-0024-framework-never-edits-runtime-config
+reviewed_at: 2027-01-01
 ---
 # Jig connects its own hooks into the runtime's config, and remembers what a person removed
 
@@ -104,3 +106,52 @@ which is a consent of its own (amendment of 2026-09-10): that part stands.
 - A hook group Jig changes between versions is replaced only while it is what Jig wrote; a person's edit of it is kept and
   reported as `keep-modified`.
 - Every new hook Jig connects is one more row of `core/install/hook-entries.ts` and inherits all of the above.
+
+## Amendment (2027-01-01): a file git hides is connected only when asked
+
+The decision above assumed that the file Jig writes is tracked. Where the repository's `.gitignore` hides it, the hook stayed
+in one copy of the project while its record went to everybody, and every other copy read "you removed it". **A hook in a
+hidden file is connected only on a person's word, in the copy where they give it, so a removal needs no memory: nothing
+brings the hook back by itself.** A copy is a clone or a worktree. There is no new state.
+
+- **Hidden** means git does not track the file and a `.gitignore` of the repository hides it (`git -c core.excludesFile=
+  check-ignore -v`, the source a `.gitignore`, the pattern not negated). A person's own excludes do not count, so the answer
+  is the same in every clone. A git that fails means not hidden.
+- **`jig init --hooks`** (`core/install/init-hooks.ts`) writes the hooks of hidden files and nothing else: no manifest, no
+  `.gitignore`, no framework file, no source needed. A jig of another version than the project's is refused (link mode is not
+  compared). Of a shared file it only reports. `--session-hook` and `--quiet` are its only companions. Exit 1: a file left
+  without its hook (not editable, two groups, git could not answer) or a refusal.
+- **The first `jig init`** (no manifest yet) connects hidden hooks too; a repeated one says `keep-ignored`. `--session-hook`
+  is itself the request for the session hooks.
+- **`jig upgrade` never writes a hidden file**, does not leave Jig's tree for one, and says `keep-ignored`, which is not
+  pending. In its own tree it judges the file of the checkout it was started in. Nothing of a hidden file goes into its commit,
+  pull request or manual steps. `jig doctor` names `jig init --hooks`.
+- **One place decides the step** that every message names (`stepFor` and `hooksStep`, `core/install/hooks.ts`), by the code the
+  printed command will run and not by the manifest: the version `.ai/scripts` declares, through its link, as it is when the
+  person runs the command. The running jig's version or newer: `.ai/scripts/jig init --hooks`. Older, or none declared: that
+  code may not know the flag, so a copy says `jig upgrade` first, and a link (or a directory kept where the link belongs), which
+  no upgrade renews, names the running jig's own `jig init --hooks`. The refusal of `--hooks` compares the manifest, not in
+  link mode. A line of a run that leaves something to merge says so. Versions cannot tell an unreleased build from the release
+  of the same number, so until the release that brings `--hooks` an older checkout of that number reads as knowing it.
+- **No `hook.*` record is written or read for a hidden file.** An old one stays in the manifest.
+- **A changed group.** Each entry of `hook-entries.ts` lists in `formerly` the hashes of its earlier groups; in a hidden file
+  that is how Jig knows its own former group (`upgrade` and `doctor` name it, `--hooks` replaces it). The list is appended to,
+  never replaced; `test/hook-groups-pinned.test.ts` holds it. It is empty: no group has changed since 1.4.0.
+
+What changes above, for a hidden file only: check-on-edit is connected by the first `jig init` and by `jig init --hooks`, not by
+`jig upgrade`; the next step stands in the `keep-malformed` line and `--hooks` prints the lines, which are not in the manual
+steps; there is no record, so a removal is not remembered, `keep-removed` and `keep-modified` are never said, and a person's
+edit of the group is left silently; consent is the first install, `--hooks` or `--session-hook`, and shows in the command's
+output; `jig init --session-hook` works after an old record; a hidden hook's `install` and `replace` are never pending.
+`jig doctor` compares the group's hash only there, by `formerly`.
+
+Unchanged: one new group and no other byte, plain JSON only, the read-back, no second copy of a hook named in another
+settings file, `jig upgrade` never connects the session hooks, `jig init` asks nothing.
+
+Not covered: a file hidden only by personal excludes behaves as a shared one, with the old fault. A hidden file later tracked
+falls under the table above; one committed without the group while an old record lives still reads `keep-removed`.
+
+Rejected: a sentence alone (it had nowhere to lead: `jig init` answered `keep-removed`); a record per copy under
+`.ai/runtime/` (it guards only against a repeated `init` restoring a hook, which no longer happens); sending people to a plain
+`jig init` (it changes shared files); letting `jig upgrade` write the file (a write outside its commit, pending in every fresh
+clone, and removals brought back); `git add -f`; counting personal excludes.

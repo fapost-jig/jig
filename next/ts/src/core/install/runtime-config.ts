@@ -8,7 +8,7 @@
 import { createHash } from "node:crypto";
 import type { HookEntry, HookGroup } from "./hook-entries.ts";
 
-export type HookAction = "install" | "keep-removed" | "already-placed" | "nothing" | "replace" | "keep-modified" | "keep-conflict" | "keep-malformed";
+export type HookAction = "install" | "keep-removed" | "already-placed" | "nothing" | "replace" | "keep-modified" | "keep-conflict" | "keep-malformed" | "keep-ignored";
 
 export interface PlanInput {
   /** The file's text with its BOM, if any; undefined when there is no file. */
@@ -18,6 +18,8 @@ export interface PlanInput {
   readonly elsewhere: boolean;
   /** The hash the manifest records for this hook, "" for none. */
   readonly record: string;
+  /** For a file that holds no record (git hides it): the hashes of the groups this entry had before (hook-entries.ts). */
+  readonly formerly?: readonly string[];
 }
 
 export interface HookPlan {
@@ -304,8 +306,8 @@ export function planHook(i: PlanInput): HookPlan {
   const found = ((r.root["hooks"] as Record<string, unknown>)[entry.event] as unknown[])[index] as HookGroup;
   const had = hookHash(found);
   if (had === now) return record === now ? none("nothing") : { action: "already-placed", record: now };
-  if (record === "") return none("nothing");
-  if (record !== had) return none("keep-modified");
+  if (record === "" && i.formerly?.includes(had) !== true) return none("nothing");
+  if (record !== "" && record !== had) return none("keep-modified");
   const edit = checked(replaceGroup(r, entry.event, index, entry.group), r);
   return edit.ok ? { action: "replace", text: edit.text, record: now } : none("keep-malformed", { reason: edit.reason });
 }

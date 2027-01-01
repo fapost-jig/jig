@@ -65,8 +65,8 @@ import type { Behind } from "./upgrade-branches.ts";
 import { requireBundledSource } from "./bundled-source.ts";
 import { handOver, handedOff, portLauncher } from "./handoff.ts";
 import { versionToRecord, Installer, fallbackVersion, relpath, sourceDeclared } from "./init.ts";
-import { CODEX_APPROVAL_STEP, applyHooks, connectedLine, hookLine, hookNote, hookRecords, mergeRecords, pasteStep, planHooks, writtenFiles } from "./hooks.ts";
-import type { HookOutcome } from "./hooks.ts";
+import { CODEX_APPROVAL_STEP, applyHooks, connectedLine, hookLine, hookNote, hookRecords, mergeRecords, hiddenHooks, hooksStepAt, pasteStep, planHooks, writtenFiles } from "./hooks.ts";
+import type { Hidden, HookOutcome } from "./hooks.ts";
 import { manifestEntries, manifestPaths, writeManifest } from "./manifest.ts";
 import { LINE_HINT, lineNotes, lineSteps, missingProjectLines } from "./project-lines.ts";
 import type { MissingLines } from "./project-lines.ts";
@@ -1306,27 +1306,36 @@ export class Upgrade {
     }
   }
 
+  /** The settings files git hides: asked of the run's tree, judged in the checkout the command was run in. Never written. */
+  hiddenHooks(): Promise<Hidden> {
+    return hiddenHooks(this.ctx, this.adapters(), { sessionHook: false, records: hookRecords(this.ctx), connect: false, root: this.tree === "" ? this.ctx.root : this.main });
+  }
+
   /**
    * The hooks of the runtimes (adr-20261221-jig-connects-its-hooks-into-the-runtime-config): check-on-edit connected into each
    * runtime's own file unless it is there, was removed by the person (the manifest's record), or is the person's. A dry run
    * says the same and writes nothing; a file Jig cannot edit is a refusal named in the output and the manual steps, never a failure.
+   * `changes`: the run leaves something to merge, and with it the command a hidden hook's line names; null: it never commits.
+   * `coming`: the version a dry run would place, so that its line speaks of the code after the run.
    */
-  doHooks(dry: boolean): void {
+  doHooks(dry: boolean, hidden?: Hidden, changes: boolean | null = false, coming?: string): void {
     const prior = hookRecords(this.ctx);
-    const planned = planHooks(this.ctx.root, this.adapters(), { sessionHook: false, records: prior });
+    const planned = planHooks(this.ctx.root, this.adapters(), { sessionHook: false, records: prior, hidden });
     const outcomes = dry ? planned : applyHooks(this.ctx.root, planned);
     this.hooks = {
       outcomes,
       records: dry ? new Map(prior) : mergeRecords(prior, outcomes),
       files: dry ? [] : writtenFiles(outcomes),
-      malformed: outcomes.filter((o) => o.action === "keep-malformed"),
+      // A hidden file is one copy's business: nothing of it goes into a commit everybody reads.
+      malformed: outcomes.filter((o) => o.action === "keep-malformed" && o.hidden !== true),
       connected: outcomes.filter((o) => o.action === "install" || o.action === "replace"),
     };
+    const way = hooksStepAt(this.ctx.root, header(this.ctx, "jig.mode") === "link", fallbackVersion(this.ctx), coming);
     for (const o of outcomes) {
       const line = hookLine(o);
       if (line === undefined) continue;
       this.line(o.action, line.slice(o.action.length + 1));
-      const note = hookNote(o);
+      const note = hookNote(o, { merged: changes !== null && (changes || this.hooks.connected.length > 0), step: true, way });
       if (note !== undefined && note !== "") this.lineNote(note);
     }
     this.d.hooks = outcomes.filter((o) => o.action !== "nothing").map((o) => ({ runtime: o.entry.runtime, hook: o.entry.hook, file: o.entry.file, action: o.action }));
@@ -1346,6 +1355,7 @@ export class Upgrade {
           break;
         case "keep-modified":
         case "keep-removed":
+        case "keep-ignored":
         case "keep-malformed":
           t.kept++;
           break;
@@ -1398,7 +1408,7 @@ export class Upgrade {
 
     await this.doSection(source, dry);
     this.countSection(t);
-    this.doHooks(dry);
+    this.doHooks(dry, await this.hiddenHooks(), null, dry ? declaredOrRunning(this.ctx, source) : undefined);
     this.countHooks(t);
 
     let recordSource = "";
@@ -1524,7 +1534,7 @@ export class Upgrade {
       if (inTree) {
         // A path the project gitignores could not travel in a commit made in Jig's tree: such a run works in the checkout.
         // The settings file a hook would be connected into is as much a part of the commit as a framework file.
-        const hookFiles = writtenFiles(planHooks(this.ctx.root, this.adapters(), { sessionHook: false, records: hookRecords(this.ctx) }));
+        const hookFiles = writtenFiles(planHooks(this.ctx.root, this.adapters(), { sessionHook: false, records: hookRecords(this.ctx), hidden: await this.hiddenHooks() }));
         const ig = await this.git(["check-ignore", "--stdin"], { input: [...union, ...hookFiles].map((p) => `${p}\n`).join("") });
         const ignored = nonEmptyLines(ig.out);
         if (ignored.length > 0 && dry) {
@@ -1555,7 +1565,7 @@ export class Upgrade {
 
     await this.doSection(source, dry);
     this.countSection(t);
-    this.doHooks(dry);
+    this.doHooks(dry, await this.hiddenHooks(), from !== toLabel || t.placed + t.removed + t.reconciled > 0, dry ? declaredOrRunning(this.ctx, source) : undefined);
     this.countHooks(t);
 
     this.d.counts = [t.placed, t.kept, t.removed, t.conflict];

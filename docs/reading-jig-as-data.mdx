@@ -1154,7 +1154,7 @@ them, a script cannot; those two files are the project's, so their lines wait fo
 that found nothing to do or did not finish, and one in a repository with no commit yet, gives an empty list; in copy
 mode `jig upgrade --dry-run --json` names the lacking lines at any time. `hooks` says, for each runtime hook the run did something about, what
 that was: `install`, `replace`, `already-placed`, or why Jig left the file alone (`keep-removed`,
-`keep-malformed`, …). `jig upgrade --dry-run --json` changes nothing and lists in
+`keep-ignored`, `keep-malformed`, …). `jig upgrade --dry-run --json` changes nothing and lists in
 `would_stop` what a real run would refuse for. Which projects need an upgrade at all is the
 `upgrade-available` item of `jig status --json` ([What needs you](#what-needs-you)).
 

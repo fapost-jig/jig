@@ -62,6 +62,10 @@ changes is never yours, yes or no. On autopilot without questions, stop there an
 merged, running it again carries the open pull request on; never merge it yourself. Never push,
 open or merge it yourself: the run did all that the settings allow.
 
+A `hooks` row with `"action": "keep-ignored"` is a hook in a file this project's `.gitignore` hides, which an
+upgrade does not write. Show the person the row, and once the upgrade is merged offer
+`.ai/scripts/jig init --hooks`, which connects it in this copy alone; run it only after their yes.
+
 A refusal is `error.code`: `upgrade-blocked` — back to §3; `failed` — report its message as it is.
 `branch-has-other-commits` — the upgrade's branch holds commits that are not Jig's. Show the person
 the refusal's list and command word for word ([show the document](../jig-task/references/show-the-document.md)), and ask whether those commits go in. Only after their

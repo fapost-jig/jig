@@ -2,16 +2,104 @@
 // (adr-20261221-jig-connects-its-hooks-into-the-runtime-config): read each file a hook goes into, decide with
 // core/install/runtime-config.ts, write what the decision says through a temporary file and a rename, and keep the records
 // the manifest holds. The decisions are in runtime-config.ts; this file only reads and writes.
+//
+// A settings file the repository's own `.gitignore` hides lives in one copy of the project, so it is decided apart: no record is
+// read or written for it, and a missing or former group is written only when a person asks (`jig init --hooks`, a first `jig init`,
+// `--session-hook`); every other run says `keep-ignored`.
 
 import type { Ctx } from "../context.ts";
-import { ownPid } from "../exec.ts";
+import { git, ownPid, text } from "../exec.ts";
+import { paths } from "../os/paths.ts";
+import { declaredVersion } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
+import { versionCore, versionNewer } from "../version.ts";
 import { connectedElsewhere } from "./hook-connected.ts";
 import { hookKey, ownedHooks, pasteLine } from "./hook-entries.ts";
 import type { HookEntry } from "./hook-entries.ts";
-import { manifestHookLines } from "./manifest.ts";
+import { manifestHeader, manifestHookLines } from "./manifest.ts";
 import { planHook } from "./runtime-config.ts";
 import type { HookAction } from "./runtime-config.ts";
+
+/**
+ * Which jig a person is told to run `init --hooks` with: the project's own copy, that copy once an upgrade has renewed it, or
+ * the running jig, where no upgrade renews what `.ai/scripts` leads to.
+ */
+export type HooksStep = "project" | "upgrade" | "running";
+
+/**
+ * The step follows the code the printed command will run, never the manifest: `code` is the version `.ai/scripts` declares at the
+ * time the person runs it, "" when it declares none. Code older than the running jig may not know the flag. A linked `.ai/scripts`
+ * (or a directory kept where the link belongs) is not renewed by an upgrade.
+ */
+export function stepFor(linked: boolean, code: string, running: string): HooksStep {
+  const mine = versionCore(running);
+  if (mine === "" || (versionCore(code) !== "" && !versionNewer(mine, code))) return "project";
+  return linked ? "running" : "upgrade";
+}
+
+/** The version `.ai/scripts` declares, through its link; `coming`, what a dry run would put where nothing is kept. */
+export function hooksStepAt(root: string, linked: boolean, running: string, coming?: string): HooksStep {
+  const there = declaredVersion(`${root}/.ai/scripts`);
+  const code = coming !== undefined && (!linked || there === undefined) ? coming : (there ?? "");
+  return stepFor(linked, code, running);
+}
+
+/** The words of the step, for every message that names `init --hooks`. */
+export function hooksStep(step: HooksStep = "project", quote = "`"): string {
+  if (step === "running") return `${quote}jig init --hooks${quote}`;
+  const command = `${quote}.ai/scripts/jig init --hooks${quote}`;
+  return step === "upgrade" ? `${quote}jig upgrade${quote}, then ${command}` : command;
+}
+
+/** The runtime files git hides here, and how a hidden one is decided. */
+export interface Hidden {
+  readonly files: ReadonlySet<string>;
+  /** The files git could not answer for; a run treats them as not hidden. */
+  readonly failed: ReadonlySet<string>;
+  /** Whether a missing or former group is written: the person asked for this copy's hooks. */
+  readonly connect: boolean;
+  /** The copy of the project a hidden file is read and judged in: the run's, or the checkout a run in Jig's tree was started in. */
+  readonly root: string;
+}
+
+/**
+ * Whether `git check-ignore -v -z` of one path names a `.gitignore` of the repository: a person's own excludes (`info/exclude`,
+ * switched-off `core.excludesFile`) and a negated pattern do not hide a file from everybody.
+ */
+export function ignoredByGitignore(out: string): boolean {
+  const [source = "", , pattern = ""] = out.split("\0");
+  return (source === ".gitignore" || source.endsWith("/.gitignore")) && !paths.isAbsolute(source) && !pattern.startsWith("!");
+}
+
+/**
+ * The files of `files` git does not track and the repository's `.gitignore` hides, and those git could not answer for. One git a
+ * file: a path git refuses (beyond a symbolic link) would otherwise spoil the answer for the others.
+ */
+export async function hiddenFiles(ctx: Pick<Ctx, "exec">, root: string, files: readonly string[]): Promise<{ hidden: Set<string>; failed: Set<string> }> {
+  const hidden = new Set<string>();
+  const failed = new Set<string>();
+  for (const file of files) {
+    const r = await git(ctx, root, ["-c", "core.excludesFile=", "check-ignore", "-v", "-z", "--stdin"], { input: `${file}\0` });
+    if (r.code === 0) {
+      if (ignoredByGitignore(text(r.stdout))) hidden.add(file);
+    } else if (r.code !== 1) failed.add(file);
+  }
+  return { hidden, failed };
+}
+
+/**
+ * What `planHooks` needs to know of hidden files in this run. Git is asked only about a file a run would say or write something
+ * of, were it shared or hidden: a shared file whose hooks are connected and recorded starts none. A connected hook with no record,
+ * as in every hidden file, reads as one to record, so git is asked about its file on each run.
+ */
+export async function hiddenHooks(ctx: Pick<Ctx, "exec" | "root">, runtimes: readonly string[], o: { sessionHook: boolean; records: ReadonlyMap<string, string>; connect: boolean; root?: string }): Promise<Hidden> {
+  const copy = o.root ?? ctx.root;
+  const all = new Set(runtimes.flatMap((r) => ownedHooks(r, o.sessionHook).map((e) => e.file)));
+  const plan = { sessionHook: o.sessionHook, records: o.records };
+  const either = [...planHooks(ctx.root, runtimes, plan), ...planHooks(ctx.root, runtimes, { ...plan, hidden: { files: all, failed: new Set(), connect: false, root: copy } })];
+  const asked = await hiddenFiles(ctx, ctx.root, [...new Set(either.filter((x) => x.action !== "nothing").map((x) => x.entry.file))]);
+  return { files: asked.hidden, failed: asked.failed, connect: o.connect, root: copy };
+}
 
 /** What a run decided for one hook. */
 export interface HookOutcome {
@@ -23,6 +111,9 @@ export interface HookOutcome {
   readonly record: string;
   /** The file's whole new text, for `install` and `replace`. */
   readonly text: string | undefined;
+  readonly hidden?: boolean;
+  /** `keep-ignored` of a hook that is there in its former form, not missing. */
+  readonly update?: boolean;
 }
 
 /** The manifest's records of hooks, `hook.<runtime>.<hook>` to `<hash> <file>`, in the order the manifest holds them. */
@@ -61,25 +152,45 @@ function readConfig(root: string, rel: string): Read {
  * What a run would do for the hooks of the named runtimes, read-only: for each hook (the ones that need no flag, and the session
  * hooks when `sessionHook`) the verb, in the order of the entries. Entries on one file see the text the earlier ones leave.
  */
-export function planHooks(root: string, runtimes: readonly string[], o: { sessionHook: boolean; records: ReadonlyMap<string, string> }): HookOutcome[] {
+export function planHooks(root: string, runtimes: readonly string[], o: { sessionHook: boolean; records: ReadonlyMap<string, string>; hidden?: Hidden | undefined }): HookOutcome[] {
   const texts = new Map<string, Read>();
   const out: HookOutcome[] = [];
   for (const runtime of runtimes) {
     for (const entry of ownedHooks(runtime, o.sessionHook)) {
-      const cur = texts.get(entry.file) ?? readConfig(root, entry.file);
+      const hidden = o.hidden?.files.has(entry.file) === true ? o.hidden : undefined;
+      const from = hidden?.root ?? root;
+      const cur = texts.get(entry.file) ?? readConfig(from, entry.file);
       texts.set(entry.file, cur);
-      const done = (action: HookAction, extra: { reason?: string; record?: string; text?: string } = {}): void => {
-        out.push({ entry, action, reason: extra.reason ?? "", record: extra.record ?? "", text: extra.text });
+      const done = (action: HookAction, extra: { reason?: string; record?: string; text?: string; update?: boolean } = {}): void => {
+        out.push({
+          entry,
+          action,
+          reason: extra.reason ?? "",
+          record: hidden === undefined ? (extra.record ?? "") : "",
+          text: extra.text,
+          ...(hidden === undefined ? {} : { hidden: true, update: extra.update === true }),
+        });
       };
       if (cur.kind === "refused") {
         // A file Jig cannot edit that names the script, or a hook connected in another file, is the person's own connection.
-        done(cur.text.includes(entry.marker) || connectedElsewhere(root, entry) ? "nothing" : "keep-malformed", { reason: cur.reason });
+        done(cur.text.includes(entry.marker) || connectedElsewhere(from, entry) ? "nothing" : "keep-malformed", { reason: cur.reason });
         continue;
       }
-      const plan = planHook({ text: cur.text, entry, elsewhere: connectedElsewhere(root, entry), record: (o.records.get(hookKey(entry)) ?? "").split(" ")[0] ?? "" });
+      // A hidden file holds no record: what Jig wrote there before is known by its group alone.
+      const record = hidden === undefined ? ((o.records.get(hookKey(entry)) ?? "").split(" ")[0] ?? "") : "";
+      const plan = planHook({ text: cur.text, entry, elsewhere: connectedElsewhere(from, entry), record, ...(hidden === undefined ? {} : { formerly: entry.formerly }) });
       const dir = entry.file.slice(0, entry.file.lastIndexOf("/"));
-      if (plan.action === "install" && cur.text === undefined && fsi.exists(`${root}/${dir}`) && !fsi.isDir(`${root}/${dir}`)) {
+      if (plan.action === "install" && cur.text === undefined && fsi.exists(`${from}/${dir}`) && !fsi.isDir(`${from}/${dir}`)) {
         done("keep-malformed", { reason: `${dir} is not a directory` });
+        continue;
+      }
+      if (hidden !== undefined && plan.action === "already-placed") {
+        done("nothing");
+        continue;
+      }
+      // Only the session hooks are here by a flag of their own; check-on-edit waits to be asked for.
+      if (hidden !== undefined && !hidden.connect && entry.auto && (plan.action === "install" || plan.action === "replace")) {
+        done("keep-ignored", { update: plan.action === "replace" });
         continue;
       }
       done(plan.action, { ...(plan.reason === undefined ? {} : { reason: plan.reason }), record: plan.record, ...(plan.text === undefined ? {} : { text: plan.text }) });
@@ -122,7 +233,7 @@ export function applyHooks(root: string, outcomes: readonly HookOutcome[]): Hook
     }
     if (!writeKeepingMode(abs, text)) failed.add(file);
   }
-  return outcomes.map((o): HookOutcome => (o.text !== undefined && failed.has(o.entry.file) ? { entry: o.entry, action: "keep-malformed", reason: "it could not be written", record: "", text: undefined } : o));
+  return outcomes.map((o): HookOutcome => (o.text !== undefined && failed.has(o.entry.file) ? { ...o, action: "keep-malformed", reason: "it could not be written", record: "", text: undefined } : o));
 }
 
 /** The files a run wrote or would write: those of `install` and `replace`. */
@@ -137,7 +248,16 @@ export function hookLine(o: HookOutcome): string | undefined {
 }
 
 /** The sentence under a line, for the verbs that have one. */
-export function hookNote(o: HookOutcome): string | undefined {
+export function hookNote(o: HookOutcome, say: { merged?: boolean; step?: boolean; way?: HooksStep } = {}): string | undefined {
+  // `merged`: the command is in the project once this run's change is. `step`: nothing else here prints the lines to add.
+  // `way`: which jig runs that command (`stepFor`).
+  if (o.action === "keep-ignored") {
+    const what = o.update === true ? "bring the hook up to date" : "connect the hook";
+    return `git ignores this file, so an upgrade does not write it; to ${what} in this copy of the project, run ${hooksStep(say.way)} here${say.merged === true ? " once this version is merged" : ""}`;
+  }
+  if (o.action === "keep-malformed" && o.hidden === true && say.step === true) {
+    return `${o.reason}; ${say.merged === true ? "once this version is merged, " : ""}run ${hooksStep(say.way)}, which prints the lines to add`;
+  }
   if (o.action === "keep-removed") return "you removed it; jig upgrade does not add it back";
   if (o.action === "keep-malformed") return o.reason;
   if (o.action === "keep-modified") return "it is not the group Jig wrote, so Jig leaves it alone";

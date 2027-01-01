@@ -64,7 +64,7 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
 | `.ai/config.yaml`, `.ai/verify/*.map` | yes | you, or the agent at your request |
 | `.ai/scripts/`, `.ai/profiles/`, `.ai/templates/`, `.ai/manifest` | yes | `jig init` and `jig upgrade` only |
 | `.claude/skills/`, `.codex/skills/` | yes | `jig init` and `jig upgrade` only |
-| `.claude/settings.json`, `.codex/hooks.json` | yes, unless your project ignores them | you; `jig init` and `jig upgrade` add one entry each for the check after each edit, and `jig init --session-hook` the session hooks, changing nothing else in the file |
+| `.claude/settings.json`, `.codex/hooks.json` | yes, unless your project ignores them | you; `jig init` and `jig upgrade` add one entry each for the check after each edit, and `jig init --session-hook` the session hooks, changing nothing else in the file; an ignored one gets them per copy, from `jig init --hooks` |
 | `AGENTS.md`, `CLAUDE.md` | yes | `jig init` creates them only when absent. Afterwards a script writes only the marked Jig section of `AGENTS.md`, and only once you have agreed to it being there |
 | `.ai/workspace/tasks/` | **no** — ignored | task scripts and the agent; local notes and task state |
 | `.ai/workspace/ideas/` | **no** — ignored | the agent (`jig-idea`, through `jig spec draft`): an idea's conversation before its specification is written |
@@ -121,7 +121,9 @@ it waits for and why, and a pause asked of it that it has not honoured yet.
   (`jig-check-hook`) in `.claude/settings.json` and `.codex/hooks.json`: a missing file is created, and in an existing one
   Jig adds one new entry to its own `hooks` list and changes no other byte; a file that is not plain JSON is left as it is.
   It records what it connected in the header of `.ai/manifest` (`hook.<runtime>.<hook>`), so an entry you remove is not added
-  back. It asks nothing and commits nothing.
+  back. A file your `.gitignore` hides is written by the first `jig init` only, with no record; `jig init --hooks`
+  connects the hooks of such files in one copy and changes nothing else
+  ([When git ignores the settings file](/configuration#when-git-ignores-the-settings-file)). It asks nothing and commits nothing.
 - **`jig upgrade`** downloads no Jig: it copies from the Jig on your machine, and only when that is
   a release (a checkout at its version's tag, with no local changes); otherwise it refuses unless
   given `--unreleased`. It replaces framework files you have not edited, keeps and reports the ones

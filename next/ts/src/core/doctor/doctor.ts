@@ -12,7 +12,9 @@ import { JigError } from "../errors.ts";
 import { commandOnPath, git, text } from "../exec.ts";
 import { RELEASE_CHECK_TIMEOUT, checkNewestRelease } from "../release.ts";
 import { adapterNamed } from "../install/adapters.ts";
-import { hookRecords, planHooks } from "../install/hooks.ts";
+import { hiddenHooks, hookRecords, hooksStep, hooksStepAt, planHooks } from "../install/hooks.ts";
+import type { HookOutcome, HooksStep } from "../install/hooks.ts";
+import { fallbackVersion } from "../install/init.ts";
 import { sectionReportState } from "../install/section.ts";
 import { upgradePending, upgradeSource, versionLt } from "../install/upgrade.ts";
 import { Out } from "../output.ts";
@@ -317,19 +319,29 @@ async function checkSessionHooks(ctx: JigCtx, r: Report, reaches: () => Promise<
  * next: `jig upgrade` connects it, or the person pastes the lines (the hook was removed, or the runtime's file is not plain JSON).
  * The hook is an offer, never a failure. The snippet itself is `jig init`'s to print: doctor keeps to its line shapes.
  */
-function checkCheckHooks(ctx: JigCtx, r: Report): void {
+export async function checkCheckHooks(ctx: JigCtx, r: Pick<Report, "pass" | "warn">): Promise<void> {
   const records = hookRecords(ctx);
-  for (const [a, ad] of installedAdapters(ctx)) {
+  const installed = installedAdapters(ctx);
+  const hidden = await hiddenHooks(ctx, installed.map(([a]) => a), { sessionHook: false, records, connect: false });
+  for (const [a, ad] of installed) {
     const h = ad.checkHookHint(ctx.root);
     if (h.code === 2) continue;
-    if (h.text.replace(/\n+$/, "") === "") {
-      r.pass(`check-on-edit hook (${a})`, "installed");
-      continue;
-    }
-    // What an upgrade would do decides the fix: connect it, or leave it to the person.
-    const o = planHooks(ctx.root, [a], { sessionHook: false, records }).find((x) => x.entry.hook === "check-on-edit");
-    r.warn(`check-on-edit hook (${a})`, "not installed", checkHookFix(o?.action, o?.reason));
+    // What an upgrade would do decides the fix: connect it, or leave it to the person. Built before "installed" is said: a hidden
+    // file may hold an older group, which the substring test cannot tell.
+    const o = planHooks(ctx.root, [a], { sessionHook: false, records, hidden }).find((x) => x.entry.hook === "check-on-edit");
+    const hiddenFix = o?.hidden === true ? hiddenHookFix(o, hooksStepAt(ctx.root, manifestHeader(ctx, "jig.mode") === "link", fallbackVersion(ctx))) : undefined;
+    if (o?.update === true && o.action === "keep-ignored") r.warn(`check-on-edit hook (${a})`, "connected by an older Jig", hiddenFix ?? "");
+    else if (h.text.replace(/\n+$/, "") === "") r.pass(`check-on-edit hook (${a})`, "installed");
+    else r.warn(`check-on-edit hook (${a})`, "not installed", hiddenFix ?? checkHookFix(o?.action, o?.reason));
   }
+}
+
+/** The fix of a check hook in a file git hides: no upgrade brings it. Which jig runs the command is `stepFor`'s. */
+function hiddenHookFix(o: HookOutcome, way: HooksStep): string {
+  const command = hooksStep(way, "");
+  if (o.action === "keep-malformed") return `Jig cannot edit ${o.entry.file} (${o.reason}); run ${command}, which prints the lines to add`;
+  if (o.update === true) return `run ${command}, which brings it up to date`;
+  return `git ignores ${o.entry.file}, so no commit or upgrade brings the hook here; unless it was removed on purpose, run ${command}, which connects it in this copy of the project`;
 }
 
 /** The fix of a check hook that is not connected, by what `jig upgrade` would do about it; `reason` is why a file is not edited. */
@@ -622,7 +634,7 @@ export async function doctor(o: DoctorOpts): Promise<number> {
       const reaches = async (): Promise<boolean> => (reach ??= await hookStartsPort(ctx));
       await checkSessionHooks(ctx, r, reaches);
       await checkNotifyHooks(ctx, r, o.out, reaches);
-      checkCheckHooks(ctx, r);
+      await checkCheckHooks(ctx, r);
       await checkInstructions(ctx, r);
       await checkConfigLocal(ctx, r);
       checkProfiles(ctx, r);

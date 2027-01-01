@@ -10,6 +10,9 @@ Usage: jig <command> [args]
   init [--from <dir>] [--link] [--session-hook] [--unreleased]
                                  bootstrap .ai/ in the current repository; a copy
                                  takes a released source only, unless --unreleased
+  init --hooks [--session-hook] [--quiet]
+                                 connect, in this copy of the project, the hooks of settings
+                                 files its .gitignore hides; changes nothing else
   upgrade [--from <dir>] [--dry-run] [--unreleased] [--json]
                                  update framework-owned files (manifest-aware); a copy
                                  takes a released source only, unless --unreleased; --json
