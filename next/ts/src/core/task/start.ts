@@ -39,7 +39,7 @@ import { candidatesForBranch } from "./current.ts";
 import { holderWords } from "./park.ts";
 import { stateGet, usageError, workspaceDir } from "./read.ts";
 import { taskUsage } from "./usage.ts";
-import { guard, info, landState, rewriteState, stateSet, stateText, warn } from "./write.ts";
+import { guard, info, landState, stateSet, warn, valueIn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 export { ShareRefused };
@@ -242,10 +242,10 @@ function refuseVerifying(ctx: JigCtx, id: string): void {
   throw die(`task start: \`jig verify\` is running in this checkout, and a new branch would change the files under it; start ${id} in its own worktree: \`jig task start ${id} --worktree\`, or wait until it ends`);
 }
 
-/** `_task_executor_freeze <id>`: each effective executor field, and where it came from, as state keys and values. */
-function executorFields(ctx: JigCtx, id: string): Array<readonly [string, string]> {
+/** `_task_executor_freeze <id>`: each effective executor field of <state>, and where it came from, as keys and values. */
+function executorFields(ctx: JigCtx, state: string): Array<readonly [string, string]> {
   return ["implement_runtime", "review_runtime", "implement_model", "review_model"].flatMap((key) => {
-    let value = stateGet(ctx, id, `executor_${key}`);
+    let value = valueIn(state, `executor_${key}`);
     let source = "task";
     if (value === "") {
       value = cfg(ctx, ctx.keys, `executor.${key}`, "");
@@ -255,9 +255,14 @@ function executorFields(ctx: JigCtx, id: string): Array<readonly [string, string
   });
 }
 
-/** The executor fields frozen at the start, a write each. */
-async function executorFreeze(ctx: JigCtx, id: string, err: Say): Promise<void> {
-  for (const [key, value] of executorFields(ctx, id)) await rewriteState(ctx, id, VERB, key, value, err);
+/**
+ * What a start records, as one write over the state as it is then: its keys and the frozen executor fields. A start has made
+ * its branch by now, so it never refuses.
+ */
+async function recordStart(ctx: JigCtx, id: string, fields: ReadonlyArray<readonly [string, string]>, err: Say): Promise<void> {
+  await guard(ctx, id, VERB);
+  const day = today(ctx.clock);
+  landState(ctx, id, (state) => [...fields, ...executorFields(ctx, state)].reduce((t, [key, value]) => stateSet(t, key, value, day), state), err);
 }
 
 /** `_task_base_hint` and `_task_paused_hint`. */
@@ -292,8 +297,9 @@ async function recordOutOfOrder(ctx: JigCtx, id: string, asked: boolean, ahead: 
     return;
   }
   const r = reason.replace(/[\t\r\n]/g, " ");
-  await rewriteState(ctx, id, VERB, "out_of_order_over", ahead, err);
-  await rewriteState(ctx, id, VERB, "out_of_order_reason", r, err);
+  await guard(ctx, id, VERB);
+  const day = today(ctx.clock);
+  landState(ctx, id, (t) => stateSet(stateSet(t, "out_of_order_over", ahead, day), "out_of_order_reason", r, day), err);
   info(ctx, err, `task start: ${id} was started ahead of ${ahead}; the reason is recorded: ${r}`);
 }
 
@@ -347,11 +353,8 @@ async function startInWorktree(ctx: JigCtx, id: string, from: Start, bootstrap: 
   const real = physicalDir(path);
   if (real === undefined) throw die(`task start: cannot resolve worktree ${path}`);
   path = real;
-  await rewriteState(ctx, id, VERB, "branch", branch, err);
-  await rewriteState(ctx, id, VERB, "base_commit", commit, err);
-  await rewriteState(ctx, id, VERB, "base_branch", from.base, err);
-  if (from.cut !== from.base) await rewriteState(ctx, id, VERB, "finishes_epic", from.cut, err);
-  await executorFreeze(ctx, id, err);
+  const epic: ReadonlyArray<readonly [string, string]> = from.cut !== from.base ? [["finishes_epic", from.cut]] : [];
+  await recordStart(ctx, id, [["branch", branch], ["base_commit", commit], ["base_branch", from.base], ...epic], err);
   // Only now, with the task started and its workspace linked, is the state git does not track carried over: last, and
   // never fatal (adr-20260924-a-worktree-carries-what-git-does-not).
   if (bootstrap) await carryInto(ctx, ctx.root, path, VERB, id, shares, err);
@@ -614,11 +617,8 @@ async function adoptBranch(ctx: JigCtx, id: string, branch: string, baseArg: str
       ["base_branch", base],
       ["branch_adopted", nowUtc(ctx.clock)],
       ...(prBase !== "" ? [["pr_into", prBase] as const] : []),
-      ...executorFields(ctx, id),
     ];
-    await guard(ctx, id, VERB);
-    const day = today(ctx.clock);
-    landState(ctx, id, fields.reduce((t, [key, value]) => stateSet(t, key, value, day), stateText(ctx, id)), err);
+    await recordStart(ctx, id, fields, err);
   } catch (e) {
     await undoTake(ctx, id, branch, taken, err);
     throw e;
@@ -742,11 +742,8 @@ export async function taskStart(ctx: JigCtx, args: readonly string[], err: Say):
     if (h.code !== 0) throw die("task start: cannot resolve HEAD");
     commit = chomp(text(h.stdout));
   }
-  await rewriteState(ctx, id, VERB, "branch", branch, err);
-  await rewriteState(ctx, id, VERB, "base_commit", commit, err);
-  await rewriteState(ctx, id, VERB, "base_branch", from.base, err);
-  if (from.cut !== from.base) await rewriteState(ctx, id, VERB, "finishes_epic", from.cut, err);
-  await executorFreeze(ctx, id, err);
+  const epic: ReadonlyArray<readonly [string, string]> = from.cut !== from.base ? [["finishes_epic", from.cut]] : [];
+  await recordStart(ctx, id, [["branch", branch], ["base_commit", commit], ["base_branch", from.base], ...epic], err);
   baseHint(ctx, id, from, err);
   pausedHint(ctx, id, "", err);
   await recordOutOfOrder(ctx, id, outOfOrder, aheadRef, reason, err);

@@ -159,3 +159,9 @@ The "`findings-sweep` task" the Decision left the periodic sweep to is replaced 
 adr-20261231-housekeeping-files-the-findings-sweep: `jig housekeeping` files the sweep, and `jig task finding set`
 records `closed` or `dismissed` over a `deferred` finding of a task that has left the workspace. Deferred findings of
 tasks still in the workspace are not swept.
+
+> **Amendment (2027-01-01).** The deferral looks for an unresolved P0 or P1 under the task's write lock before it defers
+> anything, also when nothing is open, so a finding recorded while a ship was being checked stops it before the commit
+> (adr-20270101-a-task-file-is-changed-under-an-operating-system-lock). `task ship` then takes out of the index what it
+> staged itself. `jig spec ship` does the same before `finish/<spec>` is cut and again on it. This keeps
+> adr-20261029-task-ship-stages-tracked-changes-and-refuses-new-files: the next run stages the fix too.

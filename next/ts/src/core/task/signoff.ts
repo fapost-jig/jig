@@ -17,6 +17,7 @@ import { routeDepth, stateGet, validClass, workspaceDir } from "./read.ts";
 import { routeStages } from "./route.ts";
 import { gateState } from "./show.ts";
 import { warn } from "./write.ts";
+import { stateText, valueIn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 /** `_task_gate_blocking_message <id> <blocking-lines>`: the refusal for a gate that found blocking findings. */
@@ -35,9 +36,14 @@ export function blockingMessage(id: string, blocking: readonly string[]): string
  * decisions, not a change, so it has no route to prove and closes in one command.
  */
 export function isBareTriage(ctx: JigCtx, id: string): boolean {
-  if (stateGet(ctx, id, "triage_of") === "") return false;
-  if (validClass(stateGet(ctx, id, "class"))) return false;
-  return stateGet(ctx, id, "branch") === "";
+  return bareTriage(stateText(ctx, id));
+}
+
+/** `isBareTriage` of a state's text. */
+export function bareTriage(state: string): boolean {
+  if (valueIn(state, "triage_of") === "") return false;
+  if (validClass(valueIn(state, "class"))) return false;
+  return valueIn(state, "branch") === "";
 }
 
 /** `_task_receipt_covers <id> <stage>`: the receipt was written for that stage. */

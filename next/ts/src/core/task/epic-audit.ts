@@ -10,7 +10,7 @@ import { JigError, die } from "../errors.ts";
 import { git, text } from "../exec.ts";
 import { baseRef as refOf } from "../git/refs.ts";
 import { paths } from "../os/paths.ts";
-import { finishingTask } from "../spec/finish.ts";
+import { finishingTask, taskFinishing } from "../spec/finish.ts";
 import type { EpicFinishAsk, FinishingDeferral } from "../spec/finish.ts";
 import { cfg } from "../storage/config.ts";
 import { readStateValue } from "../storage/state-read.ts";
@@ -201,9 +201,13 @@ async function finishingGates(ctx: JigCtx, id: string, ask: EpicFinishAsk): Prom
 }
 
 /** `FinishingDeferral`: defer the finishing task's open P2/P3 and return its `Deferred findings:` lines. */
-export const finishingDeferral: FinishingDeferral = async (ctx, here, say) => {
-  const id = finishingTask(ctx, here);
+export const finishingDeferral: FinishingDeferral = async (ctx, here, say, epic) => {
+  const again = here.startsWith("finish/");
+  const id = again ? taskFinishing(ctx, epic) : finishingTask(ctx, here);
   if (id === "") return [];
+  if (!again && stateGet(ctx, id, "finishes_epic") !== epic) {
+    say(`jig: warning: spec ship: ${id} has no \`finishes_epic: ${epic}\`, so a run again on finish/<id> does not check its findings\n`);
+  }
   const ids = await deferOpenMinor(ctx, id, say, "spec ship");
   if (ids.length > 0) say(`spec ship: deferred ${ids.join(" ")} of ${id}\n`);
   return deferredLines(readText(paths.join(await workspaceRoot(ctx, id, "spec ship"), "findings")));

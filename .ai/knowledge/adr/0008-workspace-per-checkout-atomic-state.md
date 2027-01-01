@@ -140,3 +140,9 @@ write the same `state` file.
 > **Amendment (2027-01-01).** "At worst a lost single-field update" is too mild for the task's other files, which are written
 > the same way: two `jig task finding add` at once lose a whole finding, a P0 included, while both commands report success.
 > Reproduced, not seen in real work. The files stay text (adr-20270101-state-files-stay-text); guarding the write is a task of its own.
+
+> **Amendment (2027-01-01, later the same day).** Writes are guarded now
+> (adr-20270101-a-task-file-is-changed-under-an-operating-system-lock): "No lock file" and last-write-wins no longer hold
+> for `state`, `findings` and the task's documents, which are read again and replaced under an operating system lock on
+> `.write.lock`; the journals are appended to. The reason given here, that a stale lock is worse than a lost field, does
+> not apply to a lock the system frees with its process.

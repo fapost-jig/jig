@@ -5,7 +5,7 @@
 // its place in the queue. A named task entering a named stage honours a pause asked of it first, and exits 4; one that is
 // entered is marked for the task's metrics.
 
-import { nowUtc, today } from "../clock.ts";
+import { nowUtc } from "../clock.ts";
 import type { JigCtx, Output } from "../context.ts";
 import { exemplarLines, exemplarsOf, list, readPath, scalar } from "../knowledge/docs.ts";
 import { markStage } from "../metrics/marks.ts";
@@ -16,7 +16,7 @@ import { GLOBAL_DOCS, documentFrontmatter, isFileAt } from "../storage/knowledge
 import { readQueueLines } from "../storage/queue.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { appendTaskFile, hasState } from "../storage/tasks.ts";
-import { dropEarlierStash, takePauseRequest } from "../task/pause-request.ts";
+import { honourPauseRequest, takePauseRequest } from "../task/pause-request.ts";
 import { workspaceRoot } from "../task/workspace.ts";
 import { pastFindingLines } from "./findings.ts";
 import { linkedLines } from "./linked.ts";
@@ -142,26 +142,22 @@ async function honourPause(ctx: JigCtx, id: string, stage: string, out: Output):
     return false;
   }
   const said = [...taken.said];
-  const request = taken;
-
-  const why = request.reason === "" ? `pause requested at ${request.at}` : `pause requested at ${request.at}: ${request.reason}`;
+  let paused = "";
   try {
-    const { writeTaskState } = await import("../storage/state.ts");
-    await dropEarlierStash(ctx, id);
-    writeTaskState(ctx, id, { paused: "true" });
-    writeTaskState(ctx, id, { paused_at: today(ctx.clock) });
-    writeTaskState(ctx, id, { paused_reason: why });
     // `_task_autopilot_log`: a run that is on writes a `pause` line in its journal.
-    if (readStateValue(ctx, id, "autopilot") === "on") {
-      appendTaskFile(ctx, id, "autopilot", `${nowUtc(ctx.clock)}\tpause\t${stage} not entered: ${why}\n`);
-    }
+    const journal = (text: string): void => appendTaskFile(ctx, id, "autopilot", `${nowUtc(ctx.clock)}\tpause\t${text}\n`);
+    paused = await honourPauseRequest(ctx, id, stage, taken, journal, out.err);
   } catch (e) {
-    warn([...said, `jig: error: ${e instanceof Error ? e.message : String(e)}`].join("\n"));
-    return false;
+    const failed = [...said, `jig: error: ${e instanceof Error ? e.message : String(e)}`].join("\n");
+    if (readStateValue(ctx, id, "paused") !== "true") {
+      warn(failed);
+      return false;
+    }
+    // The pause is written and what came after it failed: the stage is still not entered.
+    out.err(`jig: warning: context: ${id} is paused, and what followed the pause failed: ${failed}\n`);
+    paused = `paused: ${id}; stage ${stage} not entered\n`;
   }
-  out.out(`${said.map((l) => `${l}\n`).join("")}paused: ${id} (${why}); stage ${stage} not entered\n`);
-  const { pausedCheckout } = await import("../task/pause-checkout.ts");
-  out.out(await pausedCheckout(ctx, id, (t) => out.err(t)));
+  out.out(`${said.map((l) => `${l}\n`).join("")}${paused}`);
   out.out(`next:      a person asked for this pause; do not start the ${stage} stage, end the session; jig task resume ${id} continues the task\n`);
   return true;
 }

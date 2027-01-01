@@ -3,18 +3,20 @@
 // workspace physically is (ADR-0029). A write is atomic, takes a closed vocabulary of kinds, refuses an empty input
 // and refreshes the task's `updated_at`; a read passes the one check every reader of an artifact passes.
 
+import { today } from "../clock.ts";
+import { changeTask, warnTo } from "../storage/taskchange.ts";
 import type { JigCtx } from "../context.ts";
 import { JigError, die } from "../errors.ts";
 import { jsonIntOrNull, jsonQuote, jsonStrOrNull } from "../json.ts";
 import { paths } from "../os/paths.ts";
 import { relpath } from "../install/init.ts";
 import { validTaskId } from "../storage/state-read.ts";
-import { exists, fileSize, isFile, isReadableFile, isSymlink, readBytes, readText, replaceTaskFile } from "../storage/taskfiles.ts";
+import { exists, fileSize, isFile, isReadableFile, isSymlink, readBytes, readText } from "../storage/taskfiles.ts";
 import { ARTIFACT_KINDS, artifactStat, locateArtifact } from "./artifacts.ts";
 import { stateGet, usageError } from "./read.ts";
 import { taskUsage } from "./usage.ts";
 import { workspaceRoot } from "./workspace.ts";
-import { touchState } from "./written.ts";
+import { recordChanged, touched } from "./written.ts";
 
 /** `_task_artifact_writable_kind`. */
 function writableKind(kind: string): boolean {
@@ -114,6 +116,8 @@ export interface ArtifactRun {
   readonly stdin: () => Promise<Uint8Array>;
   readonly out: (b: Uint8Array) => void;
   readonly err: (t: string) => void;
+  /** Set by a command that has already written something: a busy task does not refuse the document (storage/taskchange.ts). */
+  readonly goesOn?: boolean;
 }
 
 /** `jig task artifact write|append|read <id> <kind> [--from <file>|-]`, the text form. */
@@ -164,14 +168,23 @@ export async function taskArtifact(r: ArtifactRun, args: readonly string[]): Pro
     body = b;
   }
   if (body.length === 0) throw die(`task artifact: refusing to write an empty ${kind}: nothing on the input`);
-  if (mode === "append" && (fileSize(dest) ?? 0) > 0) {
-    const old = readBytes(dest) ?? Buffer.alloc(0);
-    // A document that does not end in a newline would otherwise run into the one appended after it.
-    const sep = old.length > 0 && old[old.length - 1] !== 0x0a ? Buffer.from("\n") : Buffer.alloc(0);
-    body = Buffer.concat([old, sep, body]);
-  }
-  replaceTaskFile(dest, body);
-  touchState(ctx, root, r.err);
+  const day = today(ctx.clock);
+  // The document and the state's `updated_at` in one entry: an append is made to the document as it is then.
+  const refuse = r.goesOn === true ? undefined : `task artifact ${mode}`;
+  const touch = changeTask(ctx, id, { refuse, warn: warnTo(r.err) }, (e) => {
+    let next = body;
+    if (mode === "append" && (fileSize(dest) ?? 0) > 0) {
+      const old = readBytes(dest) ?? Buffer.alloc(0);
+      // A document that does not end in a newline would otherwise run into the one appended after it.
+      const sep = old.length > 0 && old[old.length - 1] !== 0x0a ? Buffer.from("\n") : Buffer.alloc(0);
+      next = Buffer.concat([old, sep, next]);
+    }
+    e.put(`${kind}.md`, next);
+    const state = e.read("state");
+    if (state !== undefined) e.put("state", touched(state, day));
+    return state !== undefined;
+  });
+  if (touch) recordChanged(ctx, r.err);
   // A design at a human gate says what it asks: a warning, not a refusal, for one that does not.
   if (kind === "design" && mode === "write") {
     const cls = stateGet(ctx, id, "class");

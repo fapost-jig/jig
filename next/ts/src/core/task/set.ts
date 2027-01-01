@@ -4,7 +4,7 @@
 // (the close, which asks the forge: close.ts) — and the close checked against a revision (`--revision`). `--json` closes
 // the same way, and cli/task.ts prints the closed task as `task list --json` lists it (json.ts).
 
-import { nowUtc } from "../clock.ts";
+import { nowUtc, today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { revisionRead } from "../storage/revision.ts";
 import { JigError, die } from "../errors.ts";
@@ -13,7 +13,8 @@ import { git, text } from "../exec.ts";
 import { configValueProblem } from "../config/validate.ts";
 import { paths } from "../os/paths.ts";
 import { cfg } from "../storage/config.ts";
-import { putFile, readText } from "../storage/taskwrite.ts";
+import { readText } from "../storage/taskwrite.ts";
+import { appendJournal } from "../storage/tasks.ts";
 import { readByteString } from "../storage/spec.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { taskLink } from "../spec/task.ts";
@@ -21,11 +22,11 @@ import { stateGet, validClass, validStatus, workspaceDir } from "./read.ts";
 import { taskUsage } from "./usage.ts";
 import { adoptSay, closeAdopt, closeBuild, closeDone, closeRefusal } from "./close.ts";
 import type { Adoption } from "./close.ts";
-import { isBareTriage, signoffGates } from "./signoff.ts";
+import { bareTriage, isBareTriage, signoffGates } from "./signoff.ts";
 import { Forge } from "../forge/forge.ts";
 import { isFile } from "../storage/taskwrite.ts";
 import { validDomains } from "./new.ts";
-import { guard, info, landClaimed, landState, notQueuedHint, queuePruneAfter, recordChanged, rewriteState, rewriteStateRemove, validField, validRevision } from "./write.ts";
+import { guard, info, landClaimed, landState, notQueuedHint, queuePruneAfter, recordChanged, stateSet, stateText, stateWithout, validField, validRevision, valueIn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 const VERB = "task set";
@@ -53,61 +54,102 @@ export function specIdOf(ctx: Pick<JigCtx, "root">, id: string): string {
 
 /** `_task_archived_refusal`: why an archived task's status cannot be written, or "". */
 export function archivedRefusal(ctx: Pick<JigCtx, "root">, id: string): string {
-  return stateGet(ctx, id, "status") === "archived" ? `task ${id} is archived; run jig task unarchive ${id} first` : "";
+  return archivedWords(id, stateGet(ctx, id, "status"));
+}
+
+function archivedWords(id: string, status: string): string {
+  return status === "archived" ? `task ${id} is archived; run jig task unarchive ${id} first` : "";
 }
 
 /** `_task_nobody_answers`: this clone sets `autopilot.unattended`, or the task's own run is unattended. */
-export function nobodyAnswers(ctx: JigCtx, id: string): boolean {
+export function nobodyAnswers(ctx: JigCtx, id: string, state: string = stateText(ctx, id)): boolean {
   if (cfg(ctx, ctx.keys, "autopilot.unattended", "false") === "true") return true;
-  const run = stateGet(ctx, id, "autopilot");
-  return (run === "on" || run === "stopped") && stateGet(ctx, id, "autopilot_mode") === "unattended";
+  const run = valueIn(state, "autopilot");
+  return (run === "on" || run === "stopped") && valueIn(state, "autopilot_mode") === "unattended";
 }
 
-/** `_task_autopilot_log <id> <event> <text>`: one line appended to the run journal, the file replaced whole. */
+/**
+ * What the state forbids `task set <id> <key> <value>` to write. Asked of the state the command looks at first, and again of
+ * the one it writes over, so two writes cannot leave what one is refused. The class's own rules for a lowering are `setClass`'s.
+ */
+function stateRefusal(ctx: JigCtx, id: string, key: string, value: string, state: string): void {
+  const has = (k: string): string => valueIn(state, k);
+  if (key === "class" && (value === "T3" || value === "T4") && has("route_depth") === "hotfix") {
+    throw die(`task set: ${id} runs the hotfix route, which stops at T2: end it first (jig task set ${id} route_depth full), then raise the class`);
+  }
+  if (key === "status") {
+    const refusal = archivedWords(id, has("status"));
+    if (refusal !== "") throw die(`task set: ${refusal}`);
+    if (value === "abandoned" && has("status") !== "abandoned" && specIdOf(ctx, id) !== "") {
+      throw die(`task set: ${id} is linked to a spec; abandon it with jig task abandon ${id} --reason <text>`);
+    }
+  }
+  if (key === "route_depth") {
+    if (value === "hotfix" && ["T3", "T4"].includes(has("class"))) {
+      throw die(`task set: ${id} is ${has("class")}: the hotfix route stops at T2; a T3 or T4 fix runs its full route`);
+    }
+    // Turning a started task into a hotfix would shed its review and red-first proof with nobody deciding it at filing.
+    if (value === "hotfix" && has("route_depth") !== "hotfix" && has("branch") !== "") {
+      throw die(`task set: ${id} has started: a hotfix is filed as one (jig task new <id> --hotfix), never switched to midway`);
+    }
+  }
+  if (EXECUTOR.has(key) && has("branch") !== "") {
+    throw die(`task set: executor choice is fixed when ${id} starts; stop this task and file a new one to change the stage executor`);
+  }
+}
+
+/** ADR-0030's order, the other way: a closed task keeps its knowledge decision. */
+function knowledgeRefusal(id: string, key: string, value: string, state: string): void {
+  if (key === "knowledge_consolidated" && value === "false" && valueIn(state, "status") === "consolidated") {
+    throw die(`task set: knowledge_consolidated cannot be false on a consolidated task: ${id}`);
+  }
+}
+
+/** A close is written over a state that still holds the knowledge decision, or is a bare triage task's (ADR-0030). */
+function closeKnowledge(id: string, state: string): void {
+  if (valueIn(state, "knowledge_consolidated") !== "true" && !bareTriage(state)) {
+    throw die(`task set: status consolidated requires knowledge_consolidated true; record the knowledge decision first: jig task set ${id} knowledge_consolidated true`);
+  }
+}
+
+/** `_task_autopilot_log <id> <event> <text>`: one line appended to the run journal. */
 async function journal(ctx: JigCtx, id: string, event: string, line: string, err: Say): Promise<void> {
   await guard(ctx, id, VERB);
-  const file = paths.join(workspaceDir(ctx, id), "autopilot");
-  const old = readText(file) ?? "";
-  putFile(file, `${old}${nowUtc(ctx.clock)}\t${event}\t${line}\n`, `${file}.tmp.${process.pid}`);
+  appendJournal(paths.join(workspaceDir(ctx, id), "autopilot"), `${nowUtc(ctx.clock)}\t${event}\t${line}\n`);
   recordChanged(ctx, err);
 }
 
-/** `_task_set_class`: the class, a lowering recorded with its reason, a raise back clearing that record. */
+/** `_task_set_class`: the class, a lowering recorded with its reason, a raise back clearing that record, as one write. */
 async function setClass(ctx: JigCtx, id: string, value: string, hasReason: boolean, reason: string, err: Say): Promise<void> {
-  const old = stateGet(ctx, id, "class");
+  await guard(ctx, id, VERB);
   const n = (c: string): number => Number(c.slice(1));
-  if (validClass(old) && n(value) < n(old)) {
-    if (!hasReason) throw die(`task set: lowering ${id} from ${old} to ${value} sheds stages of its route; say why: jig task set ${id} class ${value} --reason <text>`);
-    if ((old === "T3" || old === "T4") && n(value) < 3 && nobodyAnswers(ctx, id)) {
-      throw die(`task set: an unattended run does not lower ${id} from ${old} below T3: nobody can read the reason before the gate is gone; stay in ${old}`);
-    }
-    let from = stateGet(ctx, id, "class_lowered_from");
-    if (!validClass(from) || n(old) > n(from)) from = old;
-    await rewriteState(ctx, id, VERB, "class", value, err);
-    await rewriteState(ctx, id, VERB, "class_lowered_from", from, err);
-    await rewriteState(ctx, id, VERB, "class_lowered_reason", reason, err);
-    if (stateGet(ctx, id, "autopilot") === "on") await journal(ctx, id, "lower", `${old} to ${value}: ${reason}`, err);
-    return;
-  }
-  if (hasReason) throw die(`task set: --reason is only for lowering a class; ${value} is not lower than ${old === "" ? "unclassified" : old}`);
-  await rewriteState(ctx, id, VERB, "class", value, err);
-  const from = stateGet(ctx, id, "class_lowered_from");
-  if (validClass(from) && n(value) >= n(from)) {
-    await rewriteStateRemove(ctx, id, VERB, "class_lowered_from", err);
-    await rewriteStateRemove(ctx, id, VERB, "class_lowered_reason", err);
-  }
-}
-
-/** `_task_abandon_keys_clear`: a task taken back from `abandoned` loses the record of why it was abandoned. */
-async function abandonKeysClear(ctx: JigCtx, id: string, err: Say): Promise<void> {
-  const had = stateGet(ctx, id, "abandoned_at");
-  await rewriteStateRemove(ctx, id, VERB, "abandoned_at", err);
-  await rewriteStateRemove(ctx, id, VERB, "abandoned_reason", err);
-  await rewriteStateRemove(ctx, id, VERB, "moved_to", err);
-  const sid = specIdOf(ctx, id);
-  if (had !== "" && sid !== "") {
-    info(ctx, err, `task set: ${id} is live again; if .ai/specs/${sid}/roadmap.md closed its item as dropped or moved, reopen that item by hand`);
-  }
+  const day = today(ctx.clock);
+  let lowered = "";
+  landState(
+    ctx,
+    id,
+    (state) => {
+      stateRefusal(ctx, id, "class", value, state);
+      const old = valueIn(state, "class");
+      const classed = stateSet(state, "class", value, day);
+      if (validClass(old) && n(value) < n(old)) {
+        if (!hasReason) throw die(`task set: lowering ${id} from ${old} to ${value} sheds stages of its route; say why: jig task set ${id} class ${value} --reason <text>`);
+        if ((old === "T3" || old === "T4") && n(value) < 3 && nobodyAnswers(ctx, id, state)) {
+          throw die(`task set: an unattended run does not lower ${id} from ${old} below T3: nobody can read the reason before the gate is gone; stay in ${old}`);
+        }
+        let from = valueIn(state, "class_lowered_from");
+        if (!validClass(from) || n(old) > n(from)) from = old;
+        lowered = old;
+        return stateSet(stateSet(classed, "class_lowered_from", from, day), "class_lowered_reason", reason, day);
+      }
+      if (hasReason) throw die(`task set: --reason is only for lowering a class; ${value} is not lower than ${old === "" ? "unclassified" : old}`);
+      const from = valueIn(state, "class_lowered_from");
+      return validClass(from) && n(value) >= n(from) ? stateWithout(classed, ["class_lowered_from", "class_lowered_reason"], day) : classed;
+    },
+    err,
+    VERB,
+  );
+  if (lowered !== "" && stateGet(ctx, id, "autopilot") === "on") await journal(ctx, id, "lower", `${lowered} to ${value}: ${reason}`, err);
 }
 
 /**
@@ -158,18 +200,10 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
   switch (key) {
     case "class":
       if (!validClass(value)) throw die(`task set: invalid class: ${value}`);
-      if ((value === "T3" || value === "T4") && stateGet(ctx, id, "route_depth") === "hotfix") {
-        throw die(`task set: ${id} runs the hotfix route, which stops at T2: end it first (jig task set ${id} route_depth full), then raise the class`);
-      }
       break;
     case "status": {
       if (!validStatus(value)) throw die(`task set: invalid status: ${value}`);
       if (value === "archived") throw die(`task set: a task is archived by jig task archive ${id}`);
-      const refusal = archivedRefusal(ctx, id);
-      if (refusal !== "") throw die(`task set: ${refusal}`);
-      if (value === "abandoned" && stateGet(ctx, id, "status") !== "abandoned" && specIdOf(ctx, id) !== "") {
-        throw die(`task set: ${id} is linked to a spec; abandon it with jig task abandon ${id} --reason <text>`);
-      }
       break;
     }
     case "knowledge_consolidated":
@@ -180,13 +214,6 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
       break;
     case "route_depth":
       if (value !== "full" && value !== "lean" && value !== "hotfix") throw die(`task set: invalid route_depth: ${value} (full, lean or hotfix)`);
-      if (value === "hotfix" && ["T3", "T4"].includes(stateGet(ctx, id, "class"))) {
-        throw die(`task set: ${id} is ${stateGet(ctx, id, "class")}: the hotfix route stops at T2; a T3 or T4 fix runs its full route`);
-      }
-      // Turning a started task into a hotfix would shed its review and red-first proof with nobody deciding it at filing.
-      if (value === "hotfix" && stateGet(ctx, id, "route_depth") !== "hotfix" && stateGet(ctx, id, "branch") !== "") {
-        throw die(`task set: ${id} has started: a hotfix is filed as one (jig task new <id> --hotfix), never switched to midway`);
-      }
       break;
     case "notes_through": {
       const r = await git(ctx, ctx.root, ["rev-parse", "--verify", "--quiet", `${value}^{commit}`]);
@@ -197,9 +224,6 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
     }
     default:
       if (EXECUTOR.has(key)) {
-        if (stateGet(ctx, id, "branch") !== "") {
-          throw die(`task set: executor choice is fixed when ${id} starts; stop this task and file a new one to change the stage executor`);
-        }
         if (value !== "inherit") {
           const problem = configValueProblem(`executor.${key.slice("executor_".length)}`, value);
           if (problem !== undefined) throw die(`task set: invalid ${key}: ${problem}`);
@@ -209,6 +233,10 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
       if (NOT_WRITABLE.has(key)) throw die(`task set: key is not writable: ${key}`);
       throw die(`task set: unknown key: ${key}`);
   }
+
+  // The state this command looks at: a write checked against a revision lands only over this one.
+  const checked = stateText(ctx, id);
+  stateRefusal(ctx, id, key, value, checked);
 
   // ADR-0030: a task closes only after the knowledge decision is recorded, and a merge alone never closes a task, nor does
   // closing stand in for one: the refusal asks the forge about the pull request now. What the close would adopt in place
@@ -220,9 +248,7 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
     const refusal = await closeRefusal(ctx, forge, id, adopt);
     if (refusal !== "") throw new JigError("not-closable", refusal);
   }
-  if (key === "knowledge_consolidated" && value === "false" && stateGet(ctx, id, "status") === "consolidated") {
-    throw die(`task set: knowledge_consolidated cannot be false on a consolidated task: ${id}`);
-  }
+  knowledgeRefusal(id, key, value, checked);
 
   // Completion stops here: `status ready` is verify's own sign-off and `knowledge_consolidated true` consolidation's; a
   // bare triage task's close records its knowledge decision, so it passes the same gates as recording it would.
@@ -235,30 +261,67 @@ export async function taskSet(ctx: JigCtx, args: readonly string[], err: Say, ou
     return;
   }
 
+  const day = today(ctx.clock);
   if (claim) {
     // One write under one claim: the new state built whole, the revision claimed, and only then moved into place.
     await guard(ctx, id, VERB);
-    landClaimed(ctx, id, closeBuild(ctx, id, adopt), VERB, expected, err);
+    landClaimed(ctx, id, checked, closeBuild(adopt, checked, day), VERB, expected, err);
     // Under `--json` stdout is the envelope: the adoption is said on stderr.
     if (adopt !== undefined) (asJson ? err : out)(adoptSay(id, adopt));
     await closeDone(ctx, id, VERB, err);
     return;
   }
 
-  const was = key === "status" ? stateGet(ctx, id, "status") : "";
   // A close that adopts a merged replacement of the recorded pull request is one file, built whole.
   if (adopt !== undefined) {
     await guard(ctx, id, VERB);
-    landState(ctx, id, closeBuild(ctx, id, adopt), err);
+    landState(
+      ctx,
+      id,
+      (state) => {
+        stateRefusal(ctx, id, key, value, state);
+        closeKnowledge(id, state);
+        return closeBuild(adopt, state, day);
+      },
+      err,
+      VERB,
+    );
     out(adoptSay(id, adopt));
     await closeDone(ctx, id, VERB, err);
     return;
   }
-  // A bare triage task closes in one command, its knowledge decision recorded with the close (ADR-0030).
-  if (triageClose) await rewriteState(ctx, id, VERB, "knowledge_consolidated", "true", err);
-  if (value === "inherit") await rewriteStateRemove(ctx, id, VERB, key, err);
-  else await rewriteState(ctx, id, VERB, key, value, err);
-  if (was === "abandoned" && value !== "abandoned") await abandonKeysClear(ctx, id, err);
+  await guard(ctx, id, VERB);
+  let was = "";
+  let abandoned = "";
+  landState(
+    ctx,
+    id,
+    (state) => {
+      stateRefusal(ctx, id, key, value, state);
+      knowledgeRefusal(id, key, value, state);
+      let next = state;
+      if (key === "status") {
+        was = valueIn(state, "status");
+        // The close's own condition, over what is written: the knowledge decision is recorded, or recorded with it.
+        if (value === "consolidated" && valueIn(state, "knowledge_consolidated") !== "true") {
+          closeKnowledge(id, state);
+          // A bare triage task closes in one command, its knowledge decision recorded with the close (ADR-0030).
+          next = stateSet(next, "knowledge_consolidated", "true", day);
+        }
+      }
+      next = value === "inherit" ? stateWithout(next, [key], day) : stateSet(next, key, value, day);
+      if (was === "abandoned" && value !== "abandoned") {
+        // A task taken back from `abandoned` loses the record of why it was abandoned.
+        abandoned = valueIn(next, "abandoned_at");
+        next = stateWithout(next, ["abandoned_at", "abandoned_reason", "moved_to"], day);
+      }
+      return next;
+    },
+    err,
+    VERB,
+  );
+  const sid = abandoned === "" ? "" : specIdOf(ctx, id);
+  if (sid !== "") info(ctx, err, `task set: ${id} is live again; if .ai/specs/${sid}/roadmap.md closed its item as dropped or moved, reopen that item by hand`);
   if (key === "status") {
     if (value === "consolidated") await closeDone(ctx, id, VERB, err);
     else if (value === "abandoned") await queuePruneAfter(ctx, id, VERB, err);

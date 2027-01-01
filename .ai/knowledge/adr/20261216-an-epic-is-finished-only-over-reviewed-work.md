@@ -145,3 +145,7 @@ commits it made since it took the branch (`base_commit`..`shipped_head`), and th
 or on a finishing task's branch comes after the first pass, which the audit alone reads; its commits are held by the round's own
 gates (findings, receipt, route evidence), and `finishingTask` skips an adopted task so the finishing task stays the one the
 finish asks about.
+
+> **Amendment (2027-01-01).** On `finish/<spec>` `jig spec ship` now asks the finishing task's findings again: an
+> unresolved P0 or P1 refuses the commit, and a P2 or P3 still open is deferred. The task is found by its
+> `finishes_epic` key. The rest of the gates there stay with the human, as before.

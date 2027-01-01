@@ -1,10 +1,9 @@
 // The task workspaces under `.ai/workspace/tasks`: which ids there are, and the files inside them.
 
 import type { Ctx } from "../context.ts";
-import { isFile, readDir } from "../os/files.ts";
+import { appendText, fileSize, isFile, readDir, readFrom } from "../os/files.ts";
 import { paths } from "../os/paths.ts";
 import { sortBytes } from "./bytes.ts";
-import { readText, writeViaTemp } from "./files.ts";
 import { revisionBump } from "./revision.ts";
 import { stateFile, taskDir, validTaskId } from "./state-read.ts";
 import { pageDirty } from "../status/dirty.ts";
@@ -35,12 +34,22 @@ export function workspaceFileExists(ctx: Pick<Ctx, "root">, rel: string): boolea
 }
 
 /**
- * Append `text` to a file of a task's workspace through a temporary and a rename (the autopilot journal's
- * `_task_autopilot_log`), then raise the clone's revision. Throws when the file cannot be written.
+ * Append `text` to a journal of a task's workspace: a true append, so a line another process adds meanwhile stays, and on a
+ * line of its own where the file was left without its newline. No lock: a journal only grows. Throws when it cannot.
  */
+export function appendJournal(file: string, text: string): void {
+  const size = fileSize(file) ?? 0;
+  const torn = size > 0 && readFrom(file, size - 1, 1)?.[0] !== 0x0a;
+  try {
+    appendText(file, torn ? `\n${text}` : text);
+  } catch {
+    throw new Error(`cannot write ${file}`);
+  }
+}
+
+/** `appendJournal` on the task's file `name` (the autopilot journal's `_task_autopilot_log`), then the clone's revision raised. */
 export function appendTaskFile(ctx: Pick<Ctx, "root" | "clock">, id: string, name: string, text: string): void {
-  const file = paths.join(taskDir(ctx, id), name);
-  if (!writeViaTemp(file, (readText(file) ?? "") + text)) throw new Error(`cannot write ${file}`);
+  appendJournal(paths.join(taskDir(ctx, id), name), text);
   revisionBump(ctx.root, ctx.clock);
   pageDirty();
 }

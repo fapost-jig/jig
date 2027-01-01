@@ -7,6 +7,7 @@
 // `stale-revision` means nothing was sent. `--by human` marks a person's action: the git level, which limits the agent,
 // is not read. The lines a person reads go to `say`: stdout, or stderr under `--json`.
 
+import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { asFailureCode, die, JigError } from "../errors.ts";
 import { git } from "../exec.ts";
@@ -290,7 +291,8 @@ export async function taskMergePr(ctx: JigCtx, args0: readonly string[], asJson:
       else throw die(`${who}: merged, but no close_blocked code for this refusal: ${closeWhy}`);
     } else {
       if (outcome === "already-merged") claim(ctx, who, p.expected);
-      landState(ctx, id, closeBuild(ctx, id, undefined), err);
+      const day = today(ctx.clock);
+      landState(ctx, id, (t) => closeBuild(undefined, t, day), err);
       await closeDone(ctx, id, who, err);
       closed = true;
       say(`closed ${id}\n`);

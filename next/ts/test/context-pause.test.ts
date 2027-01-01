@@ -165,7 +165,9 @@ test("a pause that cannot be made is a warning naming why, then the context: the
   }
   assert.equal(r.code, 0);
   assert.match(r.out, /^global: /);
-  assert.match(r.err, /^jig: warning: context: the pause requested for t1 was not honoured: jig: error: .*EACCES/);
+  // The request had left the queue, and goes back to it.
+  assert.match(r.err, /^jig: warning: task pause: the pause request of t1 is back in the queue\njig: warning: context: the pause requested for t1 was not honoured: jig: error: .*EACCES/);
+  assert.match(fs.readFileSync(queueFile({ root: dir }), "utf8"), /request\ttask:t1\tpause/);
 });
 
 test("a manifest naming the global framework finds the adapters through the jig on PATH", (t) => {

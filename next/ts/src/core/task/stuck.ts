@@ -21,6 +21,7 @@ import { paths } from "../os/paths.ts";
 import { pageFlushLater } from "../status/dirty.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { validTaskId } from "../storage/state-read.ts";
+import { warnTo } from "../storage/taskchange.ts";
 import { appendTaskFile, hasState } from "../storage/tasks.ts";
 import { mtimeMs, readText } from "../storage/taskfiles.ts";
 import { readDir } from "../storage/status.ts";
@@ -170,7 +171,7 @@ export async function noteRefusal(ctx: JigCtx, id: string, verb: string, code: s
     } else if (same.length >= 3) {
       const stop = `going in circles: jig task ${verb} refused three times the same way: ${said}`;
       const writer = await import("../storage/state.ts");
-      writer.writeTaskState(ctx, id, { autopilot: "stopped" });
+      writer.writeTaskState(ctx, id, { autopilot: "stopped" }, warnTo(err));
       journal(ctx, id, "stop", stop);
       await captureStage(ctx, id, "stop", err);
       notifyAutopilot(ctx, id, "stop", stop);

@@ -42,11 +42,21 @@ export interface EpicFinishAsk {
 export type EpicFinishCheck = (ctx: JigCtx, ask: EpicFinishAsk) => Promise<string>;
 
 /**
- * The finishing task's share of `jig spec ship` on the direct flow, handed in by cli/spec.ts: its P2/P3 still open are
+ * The finishing task's share of `jig spec ship` on the direct flow, handed in by cli/spec.ts: a P0 or P1 recorded refuses it
+ * (on `finish/<id>` the task is the one whose `finishes_epic` is <epic>), its P2/P3 still open are
  * deferred, as `task ship` defers them, and the `Deferred findings:` lines of its ledger come back ([] without a finishing
  * task on <here>) (adr-20261217-only-p0-and-p1-block-a-ship).
  */
-export type FinishingDeferral = (ctx: JigCtx, here: string, say: (t: string) => void) => Promise<string[]>;
+export type FinishingDeferral = (ctx: JigCtx, here: string, say: (t: string) => void, epic: string) => Promise<string[]>;
+
+/** The live task that finishes <epic>, by its `finishes_epic` key, or "". */
+export function taskFinishing(ctx: JigCtx, epic: string): string {
+  for (const id of taskIdsWithState(ctx)) {
+    const status = readStateValue(ctx, id, "status");
+    if ((status === "active" || status === "ready") && readStateValue(ctx, id, "finishes_epic") === epic) return id;
+  }
+  return "";
+}
 
 /** The task of this checkout that is on <here> and goes into the base branch, or "". */
 export function finishingTask(ctx: JigCtx, here: string): string {

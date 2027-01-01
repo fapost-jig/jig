@@ -15,12 +15,12 @@ import { specDrop } from "../spec/drop.ts";
 import { SpecExit } from "../spec/out.ts";
 import { revisionRead } from "../storage/revision.ts";
 import { pageTouchLater } from "../status/dirty.ts";
-import { stateGet } from "./read.ts";
+
 import { validTaskId } from "../storage/state-read.ts";
 import { isFile } from "../storage/taskwrite.ts";
 import { archivedRefusal, specIdOf } from "./set.ts";
 import { taskUsage } from "./usage.ts";
-import { guard, landClaimed, queuePruneAfter, stateOf, stateSet, stateText, stateWithout, validField, validRevision } from "./write.ts";
+import { guard, landClaimed, queuePruneAfter, stateOf, stateSet, stateText, stateWithout, validField, validRevision, valueIn } from "./write.ts";
 import type { Say } from "./write.ts";
 
 /**
@@ -68,16 +68,18 @@ export async function taskAbandon(ctx: JigCtx, args: readonly string[], err: Say
     throw new JigError("usage", `task abandon: ${id} is linked to spec ${sid}; say why: jig task abandon ${id} --reason <text> [--moved-to <repo>#<task-id>]`);
   }
   await guard(ctx, id, "task abandon");
+  // The state this write is made from: it must still be the one when it lands.
+  const checked = stateText(ctx, id);
   const refusal = archivedRefusal(ctx, id);
   if (refusal !== "") throw new JigError("wrong-status", `task abandon: ${refusal}`);
-  const was = stateGet(ctx, id, "status");
+  const was = valueIn(checked, "status");
 
   const day = today(ctx.clock);
-  let state = stateSet(stateText(ctx, id), "status", "abandoned", day);
+  let state = stateSet(checked, "status", "abandoned", day);
   state = stateSet(state, "abandoned_at", day, day);
   state = hasReason ? stateSet(state, "abandoned_reason", reason, day) : stateWithout(state, ["abandoned_reason"], day);
   state = moved !== "" ? stateSet(state, "moved_to", moved, day) : stateWithout(state, ["moved_to"], day);
-  landClaimed(ctx, id, state, "task abandon", expected, err);
+  landClaimed(ctx, id, checked, state, "task abandon", expected, err);
   if (was !== "abandoned") await queuePruneAfter(ctx, id, "task abandon", err);
 
   let note = "";

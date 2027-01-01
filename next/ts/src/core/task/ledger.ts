@@ -14,6 +14,10 @@ import { taskDir, validTaskId } from "../storage/state-read.ts";
 import { marksAfterRun, readMarks } from "../metrics/marks.ts";
 import { cfgList } from "../storage/config.ts";
 import { exists, isFile, isSymlink, readAutopilotJournal, readText, replaceTaskFile } from "../storage/taskfiles.ts";
+import { changeTask, warnTo } from "../storage/taskchange.ts";
+import { stdinHash } from "../git/hash.ts";
+import { blockingFindings } from "../status/world.ts";
+import { blockingMessage } from "./signoff.ts";
 import { stateGet, usageError } from "./read.ts";
 import { receiptCurrent, receiptRepinFindings } from "./receipt.ts";
 import { taskUsage } from "./usage.ts";
@@ -94,7 +98,7 @@ export async function taskFinding(ctx: JigCtx, args: readonly string[], out: (t:
 async function findingAdd(ctx: JigCtx, args: readonly string[], out: (t: string) => void, err: (t: string) => void): Promise<void> {
   if (args.length < 1) throw usageError(taskUsage("finding") as string);
   const id = args[0] as string;
-  const dir = await workspaceRoot(ctx, id, "task finding add");
+  await workspaceRoot(ctx, id, "task finding add");
   let severity: string | undefined;
   let where: string | undefined;
   let summary: string | undefined;
@@ -126,12 +130,15 @@ async function findingAdd(ctx: JigCtx, args: readonly string[], out: (t: string)
   if (summary === "") throw die("task finding add: --summary must not be empty");
   if (!validField(where)) throw die("task finding add: --where must be a single line with no tab");
   if (!validField(summary)) throw die("task finding add: --summary must be a single line with no tab");
-  const file = paths.join(dir, "findings");
-  const text = isFile(file) ? (readText(file) ?? "") : undefined;
-  const fid = nextFindingId(text);
+  const day = today(ctx.clock);
   const seen = runFinder(ctx, id);
-  const line = `${fid}\t${severity}\topen\t${where}\t${summary}\t${today(ctx.clock)}\t\t${foundBy ?? seen.finder}\t${seen.round}\n`;
-  replaceTaskFile(file, `${text ?? ""}${line}`);
+  const fid = changeTask(ctx, id, { refuse: "task finding add", warn: warnTo(err) }, (e) => {
+    const text = e.read("findings");
+    const next = nextFindingId(text);
+    const line = `${next}\t${severity}\topen\t${where}\t${summary}\t${day}\t\t${foundBy ?? seen.finder}\t${seen.round}\n`;
+    e.put("findings", `${text ?? ""}${line}`);
+    return next;
+  });
   recordChanged(ctx, err);
   out(`${fid}\n`);
 }
@@ -169,7 +176,30 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
     if (!validField(reason)) throw die("task finding set: --reason must be a single line with no tab");
   } else if (hasReason && status !== "open" && status !== "deferred") throw die("task finding set: --reason is only valid with dismissed or deferred");
   else if (hasReason && !validField(reason)) throw die("task finding set: --reason must be a single line with no tab");
-  const records = awkRecords(readText(file) ?? "");
+  const day = today(ctx.clock);
+  const apply = (text: string): { next: string; severity: string } => findingChange(text, { fid, status, reason, hasReason, day });
+  // The rules are read twice: here, so that a refusal needs no git, and again over the ledger as it is when it is written.
+  const checked = readText(file) ?? "";
+  const first = apply(checked);
+  // A dismissed or deferred P2 or P3 leaves a current receipt current: the review it signed still stands.
+  const repin = (status === "dismissed" || status === "deferred") && minorSeverity(first.severity) && (await receiptCurrent(ctx, id));
+  const pinned = repin ? await stdinHash(ctx, first.next) : "";
+  changeTask(ctx, id, { refuse: "task finding set", warn: warnTo(err) }, (e) => {
+    const text = e.read("findings") ?? "";
+    e.put("findings", apply(text).next);
+    // Over another ledger than the one looked at, the receipt stays as it is and reads as stale.
+    if (repin && text === checked) receiptRepinFindings(e, pinned);
+  });
+  recordChanged(ctx, err);
+}
+
+/** The ledger with finding `fid` in its new status, and the finding's severity; throws the refusal of the change. */
+function findingChange(
+  text: string,
+  w: { fid: string; status: string; reason: string; hasReason: boolean; day: string },
+): { next: string; severity: string } {
+  const { fid, status, reason, hasReason, day } = w;
+  const records = awkRecords(text);
   const lines = records.filter((l) => (l.split("\t")[0] ?? "") === fid);
   const matched = lines.map((l) => l.split("\t")[2] ?? "");
   if (matched.length === 0) throw die(`task finding set: unknown finding: ${fid}`);
@@ -188,10 +218,7 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
       throw die("task finding set: --reason is only valid with dismissed");
     }
   }
-  // A dismissed or deferred P2 or P3 leaves a current receipt current: the review it signed still stands.
-  const repin = (status === "dismissed" || status === "deferred") && minorSeverity(severity) && (await receiptCurrent(ctx, id));
-  const day = today(ctx.clock);
-  const rewritten = records.map((l) => {
+  const next = records.map((l) => {
     const f = l.split("\t");
     if ((f[0] ?? "") !== fid) return `${l}\n`;
     while (f.length < 7) f.push("");
@@ -200,9 +227,7 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
     f[6] = reason;
     return `${f.join("\t")}\n`;
   });
-  replaceTaskFile(file, rewritten.join(""));
-  recordChanged(ctx, err);
-  if (repin) await receiptRepinFindings(ctx, id, err);
+  return { next: next.join(""), severity };
 }
 
 /** `finding set` over the stored rows of a purged task: its deferred finding is closed or dismissed, nothing else. */
@@ -234,35 +259,53 @@ function findingSetStored(
 /**
  * What a ship does to the P2 and P3 still `open`: each becomes `deferred` (today, no reason), a current review receipt is
  * re-pinned as for a deferral by hand, and the ids come back (adr-20261217-only-p0-and-p1-block-a-ship). Nothing is written
- * when none is open.
+ * when none is open. Before anything, a P0 or P1 the ship's gates did not see refuses it, looked for under the task's lock.
  */
 export async function deferOpenMinor(ctx: JigCtx, id: string, err: (t: string) => void, cmd = "task ship"): Promise<string[]> {
   const file = paths.join(await workspaceRoot(ctx, id, cmd), "findings");
-  if (!isFile(file)) return [];
-  const records = awkRecords(readText(file) ?? "");
   const open = (l: string): boolean => {
     const f = l.split("\t");
     return minorSeverity(f[1] ?? "") && f[2] === "open";
   };
-  if (!records.some(open)) return [];
-  // Before the write: the ledger is part of what the receipt pins.
-  const repin = await receiptCurrent(ctx, id);
   const day = today(ctx.clock);
-  const deferred: string[] = [];
-  const rewritten = records.map((l) => {
-    if (!open(l)) return `${l}\n`;
-    const f = l.split("\t");
-    while (f.length < 7) f.push("");
-    f[2] = "deferred";
-    f[5] = day;
-    f[6] = "";
-    deferred.push(f[0] as string);
-    return `${f.join("\t")}\n`;
+  const defer = (text: string): { next: string; ids: string[] } => {
+    const ids: string[] = [];
+    const next = awkRecords(text).map((l) => {
+      if (!open(l)) return `${l}\n`;
+      const f = l.split("\t");
+      while (f.length < 7) f.push("");
+      f[2] = "deferred";
+      f[5] = day;
+      f[6] = "";
+      ids.push(f[0] as string);
+      return `${f.join("\t")}\n`;
+    });
+    return { next: next.join(""), ids };
+  };
+  const checked = isFile(file) ? (readText(file) ?? "") : "";
+  // Before the write: the ledger is part of what the receipt pins.
+  const repin = awkRecords(checked).some(open) && (await receiptCurrent(ctx, id));
+  const pinned = repin ? await stdinHash(ctx, defer(checked).next) : "";
+  const deferred = changeTask(ctx, id, { refuse: cmd, warn: warnTo(err) }, (e) => {
+    const text = e.read("findings") ?? "";
+    refuseRecorded(ctx, id, cmd);
+    const { next, ids } = defer(text);
+    if (ids.length === 0) return ids;
+    e.put("findings", next);
+    if (repin && text === checked) receiptRepinFindings(e, pinned);
+    return ids;
   });
-  replaceTaskFile(file, rewritten.join(""));
-  recordChanged(ctx, err);
-  if (repin) await receiptRepinFindings(ctx, id, err);
+  if (deferred.length > 0) recordChanged(ctx, err);
   return deferred;
+}
+
+/** The refusal of a ship about to commit over a P0 or P1 recorded after its gates passed. */
+function refuseRecorded(ctx: JigCtx, id: string, cmd: string): void {
+  const blocking = blockingFindings(ctx, id);
+  if (blocking.length === 0) return;
+  throw die(
+    `${cmd}: a finding was recorded while this ship was being checked, and nothing was committed: ${blockingMessage(id, blocking)}. If you or a spec removal staged the index, add the fix to it (git add <path>)`,
+  );
 }
 
 /** `_task_gate_hook_paths <gate>`: the paths `hooks.<gate>` names. */

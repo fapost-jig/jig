@@ -3,7 +3,8 @@
 // Reading is bash's `jig_task_state_var`; writing is bash's `_task_state_set_into`, line for line,
 // so a file written here is read by bash exactly as intended (the invariant test holds that).
 // Only keys of schemas/state.md are written, only values bash reads back as written, and the file
-// is replaced atomically (a temporary file in the same directory, then rename).
+// is replaced atomically (a temporary file in the same directory, then rename). A state that is there
+// is read again and replaced under the task's lock (taskchange.ts).
 
 import { makeDirs, replaceFile } from "../os/files.ts";
 import { paths } from "../os/paths.ts";
@@ -13,11 +14,14 @@ import { JigError } from "../errors.ts";
 import { TaskState, TASK_STATE_KEYS, isTaskStateKey } from "../../schemas/task-state.ts";
 import type { TaskStateKey } from "../../schemas/task-state.ts";
 import { lines, trimStart } from "./flat.ts";
+import { changeTask } from "./taskchange.ts";
 import { revisionBump } from "./revision.ts";
 import { readStateText, stateFile, taskDir, validTaskId } from "./state-read.ts";
 import { readText } from "./state-read.ts";
 import type { RevisionRaise } from "./revision.ts";
 import { pageDirty } from "../status/dirty.ts";
+
+type Warn = (text: string) => void;
 
 export { readStateText, readStateValue, stateFile, taskDir, validTaskId } from "./state-read.ts";
 
@@ -108,19 +112,26 @@ function written(r: RevisionRaise): StateWrite {
 }
 
 /**
- * Set keys of an existing task's state, in order, as one write. Each key is written as bash's
- * `jig task set` would write it alone (so `updated_at` is refreshed to today's local date).
- * The clone's revision is raised right after the write lands.
+ * Set keys of an existing task's state, in order, as one write over the state as it is under the task's lock. Each key is
+ * written as bash's `jig task set` would write it alone (so `updated_at` is refreshed to today's local date).
+ * The clone's revision is raised right after the write lands. `warn` hears of a write made without the lock.
  */
-export function writeTaskState(ctx: Pick<Ctx, "root" | "clock">, id: string, updates: Partial<Record<TaskStateKey, string>>): StateWrite {
-  const file = stateFile(ctx, id);
+export function writeTaskState(ctx: Pick<Ctx, "root" | "clock" | "lockWaitMs">, id: string, updates: Partial<Record<TaskStateKey, string>>, warn: Warn = () => undefined): StateWrite {
   const entries = Object.entries(updates).filter((e): e is [string, string] => e[1] !== undefined);
   for (const [k, v] of entries) checkEntry(k, v);
-  let text = readText(file);
-  if (text === undefined) throw new JigError("not-found", `state: unknown task: ${id}`);
   const day = today(ctx.clock);
-  for (const [k, v] of entries) text = setStateLine(text, k, v, day);
-  writeAtomic(file, text);
+  return editTaskState(ctx, id, (text) => entries.reduce((t, [k, v]) => setStateLine(t, k, v, day), text), warn);
+}
+
+function editTaskState(ctx: Pick<Ctx, "root" | "clock" | "lockWaitMs">, id: string, edit: (text: string) => string, warn: Warn): StateWrite {
+  const unknown = (): JigError => new JigError("not-found", `state: unknown task: ${id}`);
+  // No folder, no lock file in it: said before the lock is asked for.
+  if (readText(stateFile(ctx, id)) === undefined) throw unknown();
+  changeTask(ctx, id, { warn }, (e) => {
+    const text = e.read("state");
+    if (text === undefined) throw unknown();
+    e.put("state", edit(text));
+  });
   pageDirty();
   return written(revisionBump(ctx.root, ctx.clock));
 }
@@ -144,18 +155,20 @@ export function createTaskState(ctx: Pick<Ctx, "root" | "clock">, id: string, en
  * `_task_state_drop_key <dir> <key>...`: the lines of every key left out, `updated_at` refreshed, as one write; a key that
  * is not there changes nothing else. The clone's revision is raised right after the write lands.
  */
-export function dropTaskStateKeys(ctx: Pick<Ctx, "root" | "clock">, id: string, keys: readonly TaskStateKey[]): StateWrite {
-  const file = stateFile(ctx, id);
-  const text = readText(file);
-  if (text === undefined) throw new JigError("not-found", `state: unknown task: ${id}`);
+export function dropTaskStateKeys(ctx: Pick<Ctx, "root" | "clock" | "lockWaitMs">, id: string, keys: readonly TaskStateKey[], warn: Warn = () => undefined): StateWrite {
   const day = today(ctx.clock);
-  const out: string[] = [];
-  for (const line of lines(text)) {
-    const colon = line.indexOf(":");
-    if (colon >= 0 && (keys as readonly string[]).includes(line.slice(0, colon))) continue;
-    out.push(line.startsWith("updated_at:") ? `updated_at: ${day}` : line);
-  }
-  writeAtomic(file, out.map((l) => `${l}\n`).join(""));
-  pageDirty();
-  return written(revisionBump(ctx.root, ctx.clock));
+  return editTaskState(
+    ctx,
+    id,
+    (text) => {
+      const out: string[] = [];
+      for (const line of lines(text)) {
+        const colon = line.indexOf(":");
+        if (colon >= 0 && (keys as readonly string[]).includes(line.slice(0, colon))) continue;
+        out.push(line.startsWith("updated_at:") ? `updated_at: ${day}` : line);
+      }
+      return out.map((l) => `${l}\n`).join("");
+    },
+    warn,
+  );
 }

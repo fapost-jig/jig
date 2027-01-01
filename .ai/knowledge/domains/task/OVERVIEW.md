@@ -297,8 +297,8 @@ decided in one place**: the cards, the counts in both reports and `task list --j
 `flaggedIds`, so a count that said two while the cards showed one cannot happen. A new flag joins the borrowed side
 by default; moving it across costs a local reader, and the reason is its price, not its subject.
 
-Every writer here — the state writes of `core/storage/state.ts`, `touchState`,
-`task new`'s state and `task.md`, the autopilot journal, the findings ledger, the receipt — calls
+Every writer here — the state writes of `core/storage/state.ts`, a document written with
+its `updated_at`, `task new`'s state and `task.md`, the autopilot journal, the findings ledger, the receipt — calls
 `recordChanged` (`core/task/written.ts`) right after its write: it raises the clone's revision at once
 (adr-20261016-the-clone-revision-is-a-claimed-name) and marks the page (`pageDirty`), which the command redraws once at its end. An exit that skips that end after a write must flush first (`pageFlushLater`, as `pause` does). A new writer that does not mark, or a new
 early exit that does not flush, leaves the page a command behind.
@@ -387,7 +387,8 @@ the run was.
 `decide` call `notifyAutopilot` after their journal line, and `core/notify` sends a Telegram
 message from a detached process when the person set the local keys. Two things here are easy to
 undo by accident: the sender records its outcome in the task's `notify` file, never in `autopilot`,
-because the journal is written by copy and `mv` with no lock and a second writer loses a line; and
+because the journal is the run's events, appended to with no lock
+(adr-20270101-a-task-file-is-changed-under-an-operating-system-lock); and
 nothing it does may change the command's output or exit status — `repair`'s exit 3 included. The
 token's value is printed by nothing: a new reader of a local value goes through `isSecretKey`.
 A phase run's coordinator sends through the same sender with `jig spec stop`, which has no journal

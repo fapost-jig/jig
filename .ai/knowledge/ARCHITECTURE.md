@@ -87,7 +87,9 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   on Windows only, the identity on POSIX), `files.ts` (temporary file and rename, a bounded retry
   on Windows), `process.ts` (a call past its time limit is ended with what it started; `PATH`/`PATHEXT`, `.cmd` shims through `cmd.exe` with unsafe
   arguments refused, extensionless `#!` scripts by their MSYS interpreter as Git Bash runs them), `lines.ts` (CRLF), `sqlite.ts` (the one
-  open of a SQLite database, `node:sqlite`, reached only through `core/storage/sqlite.ts`), `terminal.ts` (a line read from the terminal, and a screen of its own on it) and
+  open of a SQLite database, `node:sqlite`, reached only through `core/storage/sqlite.ts`: the metrics store, and a task's
+  write lock; `core/storage/taskchange.ts` is the one place a task's `state`, `findings` and documents are changed,
+  adr-20270101-a-task-file-is-changed-under-an-operating-system-lock), `terminal.ts` (a line read from the terminal, and a screen of its own on it) and
   `machine.ts` (how busy the machine's cores are) — and nothing else imports `node:path`, `node:fs`,
   `node:os`, `node:sqlite` or `node:child_process` or reads `process.platform`
   (adr-20261130-the-typescript-port-reaches-the-os-only-through-core-os); `src/core/exec.ts` is the

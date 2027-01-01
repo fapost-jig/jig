@@ -94,6 +94,15 @@ If the trouble turns out to be Jig itself rather than your project, see [Known i
 | `epic not on base: <id> — its spec is only on origin/epic/<id>, so Jig cannot see this epic; …` in `jig status` (`epic/<id> (local)` for a branch origin does not have; a `warn  epic spec:` line in `jig doctor`) | The epic's spec was committed on its branch and never on the base, so `jig spec list` and `jig status` cannot see the epic. Open the pull request the line names: one that adds `.ai/specs/<id>/`, its `roadmap.md` with the line `Epic: epic/<id>`, to the base branch ([Epics](/concepts#epics)). |
 | The status page says pull request data is *stale* | Run `jig housekeeping`; it asks GitHub or GitLab again. |
 
+### "Another jig command has been writing to task …"
+
+The command ends with `write-busy`: another `jig` command held the task's write lock for 2 seconds, and this one wrote
+nothing. Run it again. If it goes on, a stopped process still holds the lock: `lsof <path>/.write.lock` names it; end
+that process. Do not delete `.write.lock` — the lock is freed by the process ending, not by the file.
+
+A warning `wrote task <id> without its lock` means the write was made anyway: the command had already done something it
+could not take back, or the file cannot be locked. The warning says why; look that the task says what you expect.
+
 ## Verification and upgrades
 
 <Danger>

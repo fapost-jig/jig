@@ -71,3 +71,7 @@ matter; bash 3.2 has noclobber, and Git Bash maps O_EXCL to CREATE_NEW.
 > an open with `wx`, and ownership is decided by that open alone: an error closing the new file no
 > longer reports it as somebody else's. Before, a failed close made the revision's claimer try again
 > and count twice, and made a lock's or an id's maker give up a claim it held.
+
+> **Amendment (2027-01-01).** One lock is not a claimed file: a task's write lock is the operating system's, on an empty
+> `.write.lock` (adr-20270101-a-task-file-is-changed-under-an-operating-system-lock). It claims nothing and has no stale
+> state to judge.

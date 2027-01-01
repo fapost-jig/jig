@@ -98,9 +98,12 @@ export async function untracked(ctx: JigCtx, inputs: readonly string[]): Promise
   return out;
 }
 
-/** `jig_ship_stage_tracked <who> [<file>...]`: with nothing staged, stage the tracked changes; a new file refuses. */
-export async function stageTracked(ctx: JigCtx, who: string, inputs: readonly string[], out: Out, err: Say): Promise<void> {
-  if ((await staged(ctx)).length > 0) return;
+/**
+ * `jig_ship_stage_tracked <who> [<file>...]`: with nothing staged, stage the tracked changes; a new file refuses. True when
+ * something was staged here, so the index equalled HEAD before (`unstage`).
+ */
+export async function stageTracked(ctx: JigCtx, who: string, inputs: readonly string[], out: Out, err: Say): Promise<boolean> {
+  if ((await staged(ctx)).length > 0) return false;
   const loose = await untracked(ctx, inputs);
   if (loose.length > 0) {
     throw die(
@@ -110,6 +113,16 @@ export async function stageTracked(ctx: JigCtx, who: string, inputs: readonly st
   if ((await gitLoud(ctx, err, ["add", "-u", "--", ".", ...EXCLUDED.map((x) => `:(exclude)${x}`)])) !== 0) throw die(`${who}: git add -u failed`);
   const now = await staged(ctx);
   if (now.length > 0) out(`${who}: nothing was staged; staged the tracked changes:\n${now.join("\n")}\n`);
+  return now.length > 0;
+}
+
+/**
+ * The index back to HEAD after `stageTracked` filled it, the working files as they are; `-N` keeps a file the person added
+ * with `git add -N` known to git, and the path keeps a merge in progress, which a reset without one ends. A failure is
+ * answered with the words a refusal adds.
+ */
+export async function unstage(ctx: JigCtx, err: Say): Promise<string> {
+  return (await gitLoud(ctx, err, ["reset", "-q", "-N", "--", "."])) === 0 ? "" : ". The index still holds what this ship staged: take it out with git reset -q -N -- .";
 }
 
 /** `jig_ship_left_out [<file>...]`: what the index would leave in the working tree. */
