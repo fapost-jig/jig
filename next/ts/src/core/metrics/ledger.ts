@@ -19,7 +19,7 @@ export interface LedgerLine {
   readonly reason: string;
   /** Who found it (`review`, `verify`, `ci`, `pull-request`, `after-merge`), "" when nobody said. */
   readonly finder: string;
-  /** The review round it was found in, as written, "" when the task had no autopilot run. */
+  /** The review round it was found in, as written, "" when the task had neither an autopilot run nor stage marks. */
   readonly round: string;
   /** Whether the line has the finder and round fields at all: a line of seven fields was written before Jig kept them. */
   readonly kept: boolean;

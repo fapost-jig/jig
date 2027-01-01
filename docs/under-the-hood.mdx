@@ -328,6 +328,8 @@ journal `.ai/runtime/extract.jsonl` has it read into the database, line by line 
 older Jig appends to it; the file itself is never changed, and a line that cannot be read is kept as an
 event and counted in `jig metrics`. A database written by a newer Jig is left alone: `jig metrics` asks
 you to update Jig, and nothing is written to it.
+The database's layout is internal and may change in any release: a script or a dashboard reads `jig metrics --json`, whose
+[fields](https://github.com/fapost-jig/jig/blob/main/schemas/json.md#jig-metrics---json) are the contract.
 
 The line of the stretch before a run's first stage also carries `context_start`: how many tokens of context the
 agent began with (the input and cache tokens of the first request at or after the run's start, in the task's root transcript). A set's coordinator names where it ran each task

@@ -16,6 +16,16 @@ export const NO_EFFORT_SOURCE = "unavailable: the runtime named no effort (CLAUD
 
 export type Fields = Record<string, unknown>;
 
+/** Why a stretch whose agents ran in Codex has no activity: the success source of its tokens is no reason for it. */
+export const ACTIVITY_CODEX = "activity is read from Claude Code's transcripts only, and this stage's agents ran in Codex";
+
+/** Why a stage row has no `key`: what its tokens say when the transcripts were not read, else that the row is older than the field. */
+export function activityWhy(line: Readonly<Record<string, unknown>>, key: string): string {
+  const source = line["tokens_source"];
+  if (!(key in line) || typeof source !== "string") return "not recorded";
+  return source.startsWith("codex:") ? ACTIVITY_CODEX : source;
+}
+
 /** The Bash commands that wait for CI. */
 const CI_COMMAND = /\b(task ship|run watch|pr checks)\b/;
 
@@ -94,24 +104,6 @@ function readEdit(memory: EditMemory, line: Record<string, unknown>, b: Record<s
 /** The counts by model, the models in byte order. */
 const editsOf = (counts: ReadonlyMap<string, EditCount>): Record<string, EditCount> =>
   Object.fromEntries([...counts.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
-
-/** The edits of one transcript's text in the window [from, to), by model; `seen` holds the calls already counted elsewhere. */
-export function countEdits(text: string, window: { from: number; to: number }, seen: Set<string> = new Set()): Record<string, EditCount> {
-  const memory = editMemory();
-  const out = new Map<string, EditCount>();
-  for (const raw of text.split("\n")) {
-    const line = parse(raw);
-    if (line === undefined) continue;
-    const at = typeof line["timestamp"] === "string" ? Date.parse(line["timestamp"]) : Number.NaN;
-    for (const b of blocks(line)) {
-      const id = typeof b["id"] === "string" ? b["id"] : "";
-      const fresh = b["type"] === "tool_use" && at >= window.from && at < window.to && !seen.has(id);
-      if (fresh && id !== "") seen.add(id);
-      if (b["type"] === "tool_result" || Number.isFinite(at)) readEdit(memory, line, b, fresh, out);
-    }
-  }
-  return editsOf(out);
-}
 
 interface Tally {
   active: boolean;

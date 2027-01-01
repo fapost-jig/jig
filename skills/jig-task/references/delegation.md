@@ -78,7 +78,7 @@ verdict in the prompt: on `narrow`, the interdiff, any knowledge diff and the `f
 place of the actual diff; on `full`, the actual diff as for a first review.
 
 The coordinator checks the process exit and denials, compares its reviewed diff with the
-current diff, enters the findings through `jig task finding`, and records the receipt
+current diff, enters the findings through `jig task finding add … --found-by review`, and records the receipt
 through `jig task receipt <id> --stage <review|architecture-review>` only after reviewing the
 report and files. The coordinator records it with the plain `--stage`; the reviewer check reads such a
 task as not known, because its review runtime (`executor_review_runtime`) is another runtime, so the

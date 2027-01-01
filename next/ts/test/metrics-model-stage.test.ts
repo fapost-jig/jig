@@ -122,6 +122,7 @@ test("Codex: a model whose tokens came from Codex has no edit figures, with the 
   const why = "an implement stretch ran in Codex, whose edits Jig does not count";
   const codexRow = (e: Edits | null, source: string, minute = 1): Record<string, unknown> => row("implement", minute, e, { tokens: [codex(GPT, 1e6)], tokens_source: source });
   assert.deepEqual(implementModel([codexRow(null, "codex: 1 session log")]), { value: null, why }, "not the tokens' source, nor 'captured before Jig counted edits'");
+  assert.deepEqual(implementModel([row("implement", 1, null, { tokens: [], tokens_source: "codex: 1 session log" })]), { value: null, why }, "a Codex stretch with no request has no token row to tell it by");
   assert.deepEqual(implementModel([row("implement", 1, edits(SONNET, 3), { tokens: [tokens(SONNET, 1e6), codex(GPT, 1e6)] })]), { value: null, why }, "never a model from the Claude part alone");
   assert.deepEqual(implementModel([row("implement", 1, edits(SONNET, 3), { tokens: [tokens(SONNET, 1e6)] }), row("review", 2, {}), codexRow({}, "codex: 1 session log", 3)]).value, SONNET, "a Codex repair after the review does not count");
 });

@@ -53,18 +53,6 @@ credits it with the first review round.
 **What to do instead.** Leave tasks run with an external `executor.implement_runtime` out when you compare
 models.
 
-{/* Closed by the sweep that takes finding F12 of metrics-forge-ci (deferred): removed once a task with no autopilot run gets its time to the pull request and its merge counted from the first stage it entered. */}
-### A task without autopilot has no time to the pull request or the merge
-
-**What you see.** For a task worked without autopilot, `jig metrics --json` gives
-`pull_request.seconds_to_open` and `seconds_to_merge` as `null`, with the reason
-`the task has no autopilot run to count from`.
-
-**What it costs.** Those two times are missing from your numbers, though the dates are recorded.
-
-**What to do instead.** Take `pull_request.opened` and `pull_request.merged`, and the `from` of the
-task's first entry in `stages`, and subtract.
-
 {/* No task closes this yet (adr-20261216-an-epic-is-finished-only-over-reviewed-work, Consequences, "Not covered"); whoever files one names it here. Removed once the finish audits what finish/<spec> gains after its first pass. */}
 ### Finishing an epic does not audit what is added after its first pass
 

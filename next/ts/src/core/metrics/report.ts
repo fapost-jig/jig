@@ -13,10 +13,10 @@ import { lowerMedian, nearestRank } from "../measure/stats.ts";
 import { paths } from "../os/paths.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
+import { ACTIVITY_CODEX, activityWhy } from "./activity.ts";
 import { deriveTask, finderFields, sumStageTokens } from "./derive.ts";
 import type { Fields } from "./derive.ts";
 import { FINDERS, readLedger } from "./ledger.ts";
-import { roundSource } from "./marks.ts";
 import { isReviewStage } from "./autopilot-journal.ts";
 import { SCHEMA_VERSION, STORE_REL, ensureClone, readEventLines, readEvents, readFindingLines, readStageLines, readTaskLines, storeInfo } from "./store.ts";
 import type { JournalLine } from "./store.ts";
@@ -99,14 +99,11 @@ function stageOut(lines: readonly JournalLine[]): Fields[] {
   }));
 }
 
-/** Why a stage line has no `key`: what its tokens say when the transcripts were not read, else that the line is older than the field. */
-const why = (l: JournalLine, key: string): string => (key in l && typeof l["tokens_source"] === "string" ? l["tokens_source"] : "not recorded");
-
 /** The task's sessions: the distinct ones its stage lines name, or why there are none. */
 function sessionsOf(lines: readonly JournalLine[]): { value: string[] | null; why: string | null } {
   if (lines.length === 0) return { value: null, why: "no stage was captured" };
   const named = [...new Set(lines.map((l) => l["session"]).filter((x): x is string => typeof x === "string"))].sort();
-  return named.length > 0 ? { value: named, why: null } : { value: null, why: why(lines[0] as JournalLine, "session") };
+  return named.length > 0 ? { value: named, why: null } : { value: null, why: activityWhy(lines[0] as JournalLine, "session") };
 }
 
 /** The sum over the task's stage lines of a number each keeps: never a partial sum, as for tokens. */
@@ -115,7 +112,7 @@ function subagentsOf(lines: readonly JournalLine[]): { value: number | null; why
   let total = 0;
   for (const l of lines) {
     const n = l["subagents"];
-    if (typeof n !== "number") return { value: null, why: why(l, "subagents") };
+    if (typeof n !== "number") return { value: null, why: activityWhy(l, "subagents") };
     total += n;
   }
   return { value: total, why: null };
@@ -127,7 +124,7 @@ function callsOf(lines: readonly JournalLine[]): { value: Record<string, number>
   const total: Record<string, number> = {};
   for (const l of lines) {
     const calls = l["tool_calls"];
-    if (typeof calls !== "object" || calls === null || Array.isArray(calls)) return { value: null, why: why(l, "tool_calls") };
+    if (typeof calls !== "object" || calls === null || Array.isArray(calls)) return { value: null, why: activityWhy(l, "tool_calls") };
     for (const [name, n] of Object.entries(calls)) total[name] = (total[name] ?? 0) + (typeof n === "number" ? n : 0);
   }
   return { value: Object.fromEntries(Object.entries(total).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))), why: null };
@@ -185,7 +182,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
     if (opts.task !== undefined && id !== opts.task) continue;
     const stages = stageRows.get(id) ?? [];
     const sum = sumStageTokens(stages);
-    const ledger = readLedger(ctx, id).map((l): Fields => ({ finding: l.id, severity: l.severity, status: l.status, ...finderFields(l, roundSource(ctx, id)) }));
+    const ledger = readLedger(ctx, id).map((l): Fields => ({ finding: l.id, severity: l.severity, status: l.status, ...finderFields(l) }));
     rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages, ships: shipsOf(id), findings: ledger, refusals: refusals.get(id) ?? {}, verify: verifyRuns.get(id) ?? null });
   }
   for (const [id, line] of closed) {
@@ -225,7 +222,7 @@ interface Out {
   readonly external: { reviews: number; rounds: number; comments: number; firstSeconds: number | null } | null;
   /** What the forge holds of the CI of the task's pull request: null when the task has no reading. */
   readonly ci: { runs: number; reruns: number; runSeconds: number; runnerWait: number } | null;
-  /** Seconds from the task's first autopilot start to the merge of its pull request, null when not known. */
+  /** Seconds from the task's first autopilot start, or without a run its first stage mark, to the merge of its pull request; null when not known. */
   readonly toMerge: number | null;
   /** Whether the task has an autopilot run: only those are grouped by runner. */
   readonly hasRun: boolean;
@@ -263,6 +260,9 @@ type EditsBy = Readonly<Record<string, { calls: number; repeated: number }>>;
 /** Whether a token row was read from another runtime's logs (Codex): edits are read from Claude Code's transcripts only, so it has none. */
 const elsewhere = (t: TokenRow): boolean => t.runtime !== undefined;
 
+/** Why an implement stretch that ran in Codex names no model of implement. */
+const IMPLEMENT_ELSEWHERE = "an implement stretch ran in Codex, whose edits Jig does not count";
+
 /** Why a model of a stage has no edit figures when its tokens came from another runtime. */
 export const EDITS_ELSEWHERE = "edits are read from Claude Code's transcripts only, and this model's tokens came from Codex's session logs";
 
@@ -284,9 +284,14 @@ export function implementModel(lines: readonly Fields[]): { value: string | null
   const calls = new Map<string, number>();
   for (const l of before) {
     // Its edits in Codex are counted nowhere: neither a partial sum nor the reason of a stretch captured before edits were counted.
-    if (Array.isArray(l["tokens"]) && (l["tokens"] as TokenRow[]).some(elsewhere)) return none("an implement stretch ran in Codex, whose edits Jig does not count");
+    if (Array.isArray(l["tokens"]) && (l["tokens"] as TokenRow[]).some(elsewhere)) return none(IMPLEMENT_ELSEWHERE);
     const edits = editsIn(l["edits"]);
-    if (edits === null) return none("edits" in l && typeof l["tokens_source"] === "string" ? l["tokens_source"] : "an implement stretch was captured before Jig counted edits");
+    if (edits === null) {
+      if (!("edits" in l) || typeof l["tokens_source"] !== "string") return none("an implement stretch was captured before Jig counted edits");
+      // A Codex stretch that counted no request has no token row, so only its source says where it ran.
+      const said = activityWhy(l, "edits");
+      return none(said === ACTIVITY_CODEX ? IMPLEMENT_ELSEWHERE : said);
+    }
     for (const [model, e] of Object.entries(edits)) calls.set(model, (calls.get(model) ?? 0) + e.calls);
   }
   const most = Math.max(0, ...calls.values());

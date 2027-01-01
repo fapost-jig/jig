@@ -9,7 +9,7 @@
 
 import type { Ctx } from "../context.ts";
 import { costOf } from "./prices.ts";
-import { ensureClone, readEventLines, recordLines } from "./store.ts";
+import { MARKS_SOURCE, ensureClone, readEventLines, recordLines } from "./store.ts";
 import type { JournalLine, Sink } from "./store.ts";
 import { PICKUP_SOURCE_PREFIX, addTokens, ownedFiles, ownedTokens, totalTokens, withCodex } from "./transcripts.ts";
 import type { RootKind, TokenResult, TokenRow } from "./transcripts.ts";
@@ -86,8 +86,6 @@ export function shipsOut(lines: readonly JournalLine[]): Fields {
 const NO_SPLIT = "a stretch after the first ship was captured by a Jig that did not split it";
 const NO_AFTER = "tokens after the pull request are not known for a stage";
 const UNCOVERED = "a later ship began outside every captured stretch, so the work after the first ship is not known";
-/** The `source` of a stage row closed by a stage mark (MARKS_SOURCE of core/metrics/marks.ts, which imports this module). */
-const MARKS = "stage marks";
 
 /**
  * The tokens spent after the boundary, from the stage lines: null with the reason when any stretch past it is not known. A stretch
@@ -116,7 +114,7 @@ function tokensAfter(stages: readonly JournalLine[], boundary: number, firstEnd:
   const uncovered = (f: number): boolean => {
     if (kept.some((l) => when(l["from"]) <= f && f <= when(l["to"]))) return false;
     const before = kept.filter((l) => when(l["to"]) < f).sort((x, y) => when(x["to"]) - when(y["to"])).at(-1);
-    return before?.["source"] === MARKS;
+    return before?.["source"] === MARKS_SOURCE;
   };
   if (laterFroms.some(uncovered)) return { tokens: null, why: UNCOVERED };
   // A measured zero when no captured stretch reaches past the one ship.
