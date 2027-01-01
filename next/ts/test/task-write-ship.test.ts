@@ -55,7 +55,7 @@ test("a ship that finds the task busy when it is about to commit gives the index
   const side = git(dir, "commit-tree", "HEAD^{tree}", "-p", "HEAD", "-m", "side").trim();
   fs.writeFileSync(`${dir}/.git/MERGE_HEAD`, `${side}\n`);
   const before = status(dir);
-  hold(t, dir);
+  const release = hold(t, dir);
   const run = shipRun(t, dir);
   const { sh, f, m } = await prepared(run);
   (run.ctx as { lockWaitMs?: number }).lockWaitMs = 50;
@@ -63,4 +63,5 @@ test("a ship that finds the task busy when it is about to commit gives the index
   assert.equal(r.code, "write-busy");
   assert.equal(status(dir), before);
   assert.equal(git(dir, "rev-parse", "MERGE_HEAD").trim(), side);
+  release();
 });

@@ -66,8 +66,9 @@ test("lockFile: a holder that is killed leaves the file free at once", async (t)
   child.kill("SIGKILL");
   await gone;
   const after = lockFile(paths.fromOs(file), 500);
-  t.after(() => release(after));
   assert.equal(after.state, "taken");
+  // Before the folder is removed: Windows does not remove a file held open.
+  release(after);
 });
 
 test("lockFile: a file that is no lock file, or may not be written, cannot be taken and says why", (t) => {

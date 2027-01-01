@@ -21,12 +21,13 @@ function secondName(dir: string, name: string, first: string): () => string {
 test("a journal line is appended to the file itself, on a line of its own, while another command holds the task", (t) => {
   const dir = project(t);
   const seen = secondName(dir, "autopilot", "one\ntorn");
-  hold(t, dir);
+  const release = hold(t, dir);
   appendTaskFile(impatient(dir), "T-1", "autopilot", "two\n");
   appendTaskFile(impatient(dir), "T-1", "autopilot", "three\n");
   assert.equal(seen(), "one\ntorn\ntwo\nthree\n");
   appendTaskFile(impatient(dir), "T-1", "loops", "first\n");
   assert.equal(text(dir, `${DIR}/loops`), "first\n");
+  release();
 });
 
 test("task set's line about a lowered class and the gate's answer are appended the same way", async (t) => {

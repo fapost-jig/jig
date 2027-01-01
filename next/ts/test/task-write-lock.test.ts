@@ -41,7 +41,7 @@ test("a busy lock: refused where asked to, written with the warning elsewhere, s
 test("finding add and task set answer write-busy while another writes the task, and the files stay", async (t) => {
   const dir = project(t);
   const state = text(dir, STATE);
-  hold(t, dir);
+  const release = hold(t, dir);
   await assert.rejects(
     taskFinding(impatient(dir), ["add", "T-1", "--severity", "P0", "--where", "-", "--summary", "s"], quiet, quiet),
     (e) => refused(e, busy(dir, "task finding add")),
@@ -49,6 +49,7 @@ test("finding add and task set answer write-busy while another writes the task, 
   await assert.rejects(taskSet(impatient(dir), ["T-1", "domains", "x"], quiet), (e) => refused(e, busy(dir, "task set")));
   assert.equal(fs.existsSync(path.join(dir, FINDINGS)), false);
   assert.equal(text(dir, STATE), state);
+  release();
 });
 
 test("task start, its branch made, writes the state all the same and says it did so without the lock", async (t) => {
@@ -56,13 +57,14 @@ test("task start, its branch made, writes the state all the same and says it did
   writeFile(dir, ".gitignore", ".ai/workspace/\n.ai/runtime/\n");
   commitAll(dir, "config");
   await taskNew(impatient(dir), ["T-1", "--class", "T1"], async () => "", quiet);
-  hold(t, dir);
+  const release = hold(t, dir);
   let err = "";
   await taskStart(impatient(dir), ["T-1"], (s) => (err += s));
   assert.match(text(dir, STATE), /^branch: task\/T-1$/m);
   assert.match(text(dir, STATE), /^base_branch: main$/m);
   assert.equal(git(dir, "rev-parse", "--abbrev-ref", "HEAD").trim(), "task/T-1");
   assert.ok(err.includes(`jig: warning: ${unlocked(dir)}\n`), err);
+  release();
 });
 
 test("two processes that add twenty findings each leave forty, every number its own", async (t) => {

@@ -33,7 +33,10 @@ export const project = repoOnce("task-write", (t) => {
 /** A run over `dir` that does not wait long for a lock another holds. */
 export const impatient = (dir: string, o: CoreCtxOpts = {}): CoreCtx & { lockWaitMs: number } => ({ ...coreCtx(dir, o), lockWaitMs: 50 });
 
-/** The test takes the lock of T-1 as another command would; what gives it back, called at the latest when the test ends. */
+/**
+ * The test takes the lock of T-1 as another command would; what gives it back. The test calls it before it ends: the hooks of a
+ * test run in the order they were added, so its folder is removed first, and Windows does not remove a file held open.
+ */
 export function hold(t: TestCtx, dir: string): () => void {
   const lock = lockFile(paths.fromOs(path.join(dir, DIR, ".write.lock")), 0);
   if (lock.state !== "taken") throw new Error(`the lock of T-1 is ${lock.state}`);
