@@ -292,3 +292,8 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > 2026-12-16 amendment on keys said of every read but `config keys`: `NEW_TASK_FIELDS` and `NEW_ACTIONS` in the rollback test
 > name the task fields (`route`) and action ids (`switch-to-base`) 0.51.2 does not have. They are for what a reader works out
 > as it answers, never for something stored in a project's files.
+
+> **Amendment (2027-01-01, second): the way forward from the rollback target.** The `rollback` job runs every test file of
+> `next/ts/rollback/`, and a test that runs the real 0.51.2 belongs there, since it costs more than a file of the suite may
+> take. `upgrade-from-bash.test.ts` is the second one: 0.51.2's own `jig upgrade --json` hands the upgrade to this code and
+> reads back its data, and the code of its refusal.

@@ -1,19 +1,22 @@
 // `jig upgrade --json` of the real Jig 0.51.2, the last one written in bash, which hands the run to a newer source's launcher and
-// port (convention-test-layers, layer 3). It reads the version from the source's scripts/lib/version.sh, starts `bash
+// port. It reads the version from the source's scripts/lib/version.sh, starts `bash
 // <source>/scripts/jig upgrade --json` under JIG_UPGRADE_JSON_DATA and _JIG_JSON_CODES, and puts what comes back into an envelope of
 // its own. Everybody still on 0.51.2 comes this way, and only this test runs both sides: scenario/upgrade-land.test.ts holds the
-// port's half of the contract, with the variables set by hand. Moved from upgrade-handoff.test.ts.
+// port's half of the contract, with the variables set by hand.
+//
+// Here and not in test/, because it runs the baseline itself twice: the `rollback` job runs it on Linux and Windows, and
+// `npm run test:rollback` here.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { pathToFileURL } from "node:url";
-import { baselineJig, packageRoot, tmpDir } from "../helpers.ts";
-import { copyFramework, git, releaseSource } from "../kit.ts";
-import type { TestCtx } from "../kit.ts";
-import { PATH_NO_JIG } from "../status-head-helpers.ts";
-import { RUNNING, branchOf, hasRef, tiny } from "../upgrade-kit.ts";
+import { baselineJig, packageRoot, tmpDir } from "../test/helpers.ts";
+import { copyFramework, git, releaseSource } from "../test/kit.ts";
+import type { TestCtx } from "../test/kit.ts";
+import { PATH_NO_JIG } from "../test/status-head-helpers.ts";
+import { RUNNING, branchOf, hasRef, tiny } from "../test/upgrade-kit.ts";
 
 /** This checkout's framework as a released source, whose bundle runs the sources of this checkout. */
 function source(t: TestCtx): string {
