@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { has, lacks, localSet, PR7, PromoForge, promoteBase, rev, rewriteState, short, stateOf } from "../promote-kit.ts";
 import { jig } from "../task-helpers.ts";
+import { makeProject, tmpDir } from "../helpers.ts";
 
 const base = promoteBase("workspace");
 
@@ -47,8 +48,8 @@ test("a person's promotion opens it at agent.git none and answers in one JSON en
 });
 
 test("a call with no task prints the usage and fails", async (t) => {
-  const dir = await base(t);
-  const r = await run(dir, new PromoForge(), "task", "promote");
+  // The dispatcher's own words: any project will do, with no task and no origin.
+  const r = await run(makeProject(tmpDir(t), "git.base_branch: main\n"), new PromoForge(), "task", "promote");
   assert.equal(r.code, 1);
   has(r.err, "usage: jig task promote <id>");
   has(r.err, "jig task promote --commit <sha> --all");

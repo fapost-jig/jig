@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { after } from "node:test";
 import { Forge } from "../src/core/forge/forge.ts";
 import type { NetResult } from "../src/core/forge/net.ts";
 import { JigError } from "../src/core/errors.ts";
@@ -39,6 +40,26 @@ const DEFAULT_PROJECT = '{"merge_method":"merge","squash_option":"default_off","
 
 /** A head the layer-1 tests give the pull request: a commit's name, not a commit. */
 export const TIP = "1111111111111111111111111111111111111111";
+
+/**
+ * The calls this file's tests made that `PromoForge` models no answer for, as `<cmd> <argv joined by spaces>`. Refusing one is
+ * not enough: the core turns a forge that fails into an answer (core/forge/net.ts), which a caller may only warn about. So they
+ * are kept here, and one left at the end fails the test file (test/promote-forge.test.ts). A call the core is meant to make gets
+ * a case of its own in `gh()` or `glab()`.
+ */
+const strays: string[] = [];
+after(() => assert.deepEqual(strays, [], "the fake forge was asked for what PromoForge does not model (test/promote-kit.ts)"));
+
+/** The stray calls so far; taking them forgets them. */
+export const takeStrays = (): string[] => strays.splice(0);
+
+function stray(cmd: "gh" | "glab", args: readonly string[]): ForgeAnswer {
+  strays.push(`${cmd} ${args.join(" ")}`);
+  return fail(1, `fake forge: unexpected ${cmd} call: ${args.join(" ")}\n`);
+}
+
+/** Whether an `api` call only reads: no method named and no field sent. */
+const readsOnly = (args: readonly string[]): boolean => !args.some((a) => /^(?:-[XfF]|--(?:method|field|raw-field|input|form)\b)/.test(a));
 
 /**
  * The `gh` and `glab` of the promotion tests: their answers are fields a test sets, and the calls that change something are
@@ -130,9 +151,10 @@ export class PromoForge {
     const two = `${args[0] ?? ""} ${args[1] ?? ""}`;
     if (args[0] === "api") {
       const target = args[1] ?? "";
+      if (!readsOnly(args)) return stray("gh", args);
       if (target.includes("/rules/branches/")) return this.rulesFail ? fail(1, "") : ok0(`${this.rules_}\n`);
       if (target.includes("/branches/")) return this.protection === undefined ? fail(1, "") : ok0(this.protection);
-      return ok0("");
+      return stray("gh", args);
     }
     switch (two) {
       case "auth status":
@@ -165,6 +187,7 @@ export class PromoForge {
         return ok0(`${this.repoAnswer}\n`);
       case "pr merge": {
         const rest = args.slice(2).join(" ");
+        if (!args.includes("--auto") && !args.includes("--disable-auto")) return stray("gh", args);
         this.mergeLog.push(rest);
         const [s, d] = this.prWords();
         if (rest.includes("--disable-auto")) {
@@ -178,13 +201,14 @@ export class PromoForge {
         return ok0("");
       }
       case "pr ready": {
+        if (!args.includes("--undo")) return stray("gh", args);
         this.readyLog.push(args.slice(2).join(" "));
         const [s, , a] = this.prWords();
         this.pr = `${s} true ${a}`;
         return ok0("");
       }
       default:
-        return ok0("");
+        return stray("gh", args);
     }
   }
 
@@ -204,9 +228,11 @@ export class PromoForge {
         }
         return ok0(line.includes("--target-branch main") ? `${this.glabList ?? "[]"}\n` : "[]\n");
       case "mr update":
+        if (!args.includes("--draft")) return stray("glab", args);
         this.glabUpdateLog.push(args.slice(2).join(" "));
         return ok0("");
       case "api -X":
+        if (!/^POST projects\/:id\/merge_requests\/\d+\/cancel_merge_when_pipeline_succeeds$/.test(args.slice(2).join(" "))) return stray("glab", args);
         this.glabApiLog.push(line);
         this.glabMr = DEFAULT_MR;
         return ok0("");
@@ -219,14 +245,16 @@ export class PromoForge {
         return ok0(`${mr}\n`);
       }
       case "api projects/:id":
+        if (!readsOnly(args)) return stray("glab", args);
         return ok0(`${this.glabProjectJson ?? DEFAULT_PROJECT}\n`);
       case "mr merge":
+        if (!args.includes("--auto-merge")) return stray("glab", args);
         this.glabMergeLog.push(args.slice(2).join(" "));
         this.lateLeft = this.lateConfirm;
         this.glabMr = '{"iid":99,"state":"opened","draft":false,"merge_when_pipeline_succeeds":true}';
         return ok0("");
       default:
-        return ok0("");
+        return stray("glab", args);
     }
   }
 
