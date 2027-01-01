@@ -42,6 +42,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mapApply } from "../src/core/verify/map.ts";
+import { isMain } from "./is-main.ts";
 
 /** The dispatcher the walk does not pass through. */
 const CUT: readonly string[] = ["src/cli/run.ts", "src/cli/main.ts"];
@@ -354,18 +355,7 @@ function main(argv: readonly string[]): void {
   process.stdout.write([`suite ${a.suite}`, ...a.left.map((l) => `left ${l}`), ...a.files].map((l) => `${l}\n`).join(""));
 }
 
-/** Whether this module is the one node was started with: compared by real path, since node resolves a link in it and argv keeps it. */
-function isMain(): boolean {
-  const started = process.argv[1];
-  if (started === undefined) return false;
-  try {
-    return fs.realpathSync(started) === fs.realpathSync(fileURLToPath(import.meta.url));
-  } catch {
-    return false;
-  }
-}
-
-if (isMain()) {
+if (isMain(import.meta.url)) {
   try {
     main(process.argv.slice(2));
   } catch (e) {

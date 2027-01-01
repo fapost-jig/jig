@@ -10,6 +10,7 @@ import { execFileSync } from "node:child_process";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { scanTree, testCount } from "./test-layers.ts";
+import { isMain } from "./is-main.ts";
 
 export interface FileCount {
   readonly file: string;
@@ -63,4 +64,4 @@ function main(argv: readonly string[]): number {
   }
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

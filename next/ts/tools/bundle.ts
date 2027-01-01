@@ -6,9 +6,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { build as esbuild } from "esbuild";
 import type { Metafile } from "esbuild";
+import { isMain } from "./is-main.ts";
 
 export const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -72,7 +73,7 @@ export async function bundle(outDir: string, opts: BundleOpts = {}): Promise<Bun
   return { outfile, metafile: result.metafile };
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   const outDir = path.join(packageRoot, "dist");
   fs.mkdirSync(outDir, { recursive: true });
   const { outfile } = await bundle(outDir);

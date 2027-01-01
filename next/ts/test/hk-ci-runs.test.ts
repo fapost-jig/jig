@@ -146,9 +146,12 @@ test("a pull request the forge does not give, and an answer that is not JSON, le
 
 test("a forge program that cannot run is kept as the forge not answering", async (t) => {
   const dir = landed(t);
-  // No rule answers: the fake forge rejects the call, as a program that does not start does.
-  await capture(dir, captureCiRuns, forge());
-  assert.deepEqual(readCiRuns(`${dir}/${WS}`), { unavailable: "the forge did not answer: gh: fake forge: unexpected gh call: api repos/example/example/pulls/7" });
+  // The rule throws, so the call rejects, as it does for a program that does not start.
+  const cannotStart = (): never => {
+    throw new Error("spawn gh ENOENT");
+  };
+  await capture(dir, captureCiRuns, forge([rest("pulls/7", cannotStart)]));
+  assert.deepEqual(readCiRuns(`${dir}/${WS}`), { unavailable: "the forge did not answer: gh: spawn gh ENOENT" });
 });
 
 test("a step that throws is kept as the forge not answering, with its first line, and never thrown", async (t) => {

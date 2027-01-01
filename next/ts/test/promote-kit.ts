@@ -9,7 +9,6 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
-import { after } from "node:test";
 import { Forge } from "../src/core/forge/forge.ts";
 import type { NetResult } from "../src/core/forge/net.ts";
 import { JigError } from "../src/core/errors.ts";
@@ -21,7 +20,7 @@ import type { PromoteAnswer } from "../src/core/task/promote.ts";
 import type { Judged, PromoteForge, PromoteRun, PromoteSend, Sent } from "../src/core/task/promote.ts";
 import { taskNew } from "../src/core/task/new.ts";
 import { taskStart } from "../src/core/task/start.ts";
-import { copyProject, coreCtx, git, prototype, writeFile } from "./kit.ts";
+import { copyProject, coreCtx, git, keepStray, prototype, writeFile } from "./kit.ts";
 import type { CoreCtx, CoreCtxOpts, ForgeAnswer, ForgeRule, TestCtx } from "./kit.ts";
 import { cleanEnv, proc, tmpDir } from "./helpers.ts";
 import { gitEnv } from "./kit.ts";
@@ -41,20 +40,11 @@ const DEFAULT_PROJECT = '{"merge_method":"merge","squash_option":"default_off","
 /** A head the layer-1 tests give the pull request: a commit's name, not a commit. */
 export const TIP = "1111111111111111111111111111111111111111";
 
-/**
- * The calls this file's tests made that `PromoForge` models no answer for, as `<cmd> <argv joined by spaces>`. Refusing one is
- * not enough: the core turns a forge that fails into an answer (core/forge/net.ts), which a caller may only warn about. So they
- * are kept here, and one left at the end fails the test file (test/promote-forge.test.ts). A call the core is meant to make gets
- * a case of its own in `gh()` or `glab()`.
- */
-const strays: string[] = [];
-after(() => assert.deepEqual(strays, [], "the fake forge was asked for what PromoForge does not model (test/promote-kit.ts)"));
+export { takeStrays } from "./kit.ts";
 
-/** The stray calls so far; taking them forgets them. */
-export const takeStrays = (): string[] => strays.splice(0);
-
+/** A call `PromoForge` models no answer for: refused, and kept as a stray of kit.ts, which fails the test file. */
 function stray(cmd: "gh" | "glab", args: readonly string[]): ForgeAnswer {
-  strays.push(`${cmd} ${args.join(" ")}`);
+  keepStray(cmd, args);
   return fail(1, `fake forge: unexpected ${cmd} call: ${args.join(" ")}\n`);
 }
 

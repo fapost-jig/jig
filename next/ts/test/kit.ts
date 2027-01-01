@@ -5,6 +5,7 @@
 // lives here and they re-export it: the files that import it from there go on working unchanged.
 //
 // What is here:
+//   - the record of stray forge calls: a `gh` or `glab` call no fake has an answer for fails the test file;
 //   - the fake forge, the git environment of a test, the process runner that is real git with the fake forge (`execWith`);
 //   - `git`, `writeFile`, `readFile`, `commitAll`: the small helpers every fixture needs;
 //   - `prototype`, `copyProject`: a project built once per test process and copied for each test;
@@ -13,9 +14,11 @@
 //   - `repoOnce`: `prototype` and `copyProject` in one, for a file that builds its repository once;
 //   - `copyFramework`, `writeBundlePlaceholder`, `releaseSource`: a framework source a copy-mode install reads, as a release.
 
+import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { after } from "node:test";
 import { fixedClock } from "../src/core/clock.ts";
 import { KEY_LISTS } from "../src/core/config/registry.ts";
 import type { JigCtx } from "../src/core/context.ts";
@@ -36,8 +39,26 @@ export interface ForgeAnswer {
 }
 
 /**
+ * The calls this file's tests made that no fake forge had an answer for (`execWith` here, `Stub` of forge-stub.ts,
+ * `PromoForge` of promote-kit.ts), as `<cmd> <argv joined by spaces>`. Refusing one is not enough: the core turns a forge that
+ * fails into an answer (core/forge/net.ts), which a caller may only warn about. So they are kept here, and one left at the end
+ * fails the test file (test/forge-strays.test.ts). A call the core is meant to make gets a rule or a case of its own; a test of
+ * a forge that fails says so by an answer that fails.
+ */
+const strays: string[] = [];
+after(() => assert.deepEqual(strays, [], `${process.argv[1] ?? "a test"}: a fake forge was asked for what it has no answer for:\n${strays.join("\n")}`));
+
+/** Keep a call nobody answers. */
+export function keepStray(cmd: "gh" | "glab", args: readonly string[]): void {
+  strays.push(`${cmd} ${args.join(" ")}`);
+}
+
+/** The stray calls so far; taking them forgets them. Only for a test of the fakes themselves, which asserts them. */
+export const takeStrays = (): string[] => strays.splice(0);
+
+/**
  * A fake `gh` / `glab`: each call is matched by the first rule whose `match` the argv (joined by spaces) contains, and
- * answered by it; a call no rule matches is a test failure, so a scenario names every forge call it expects.
+ * answered by it; a call no rule matches is rejected and kept as a stray, so a scenario names every forge call it expects.
  */
 export interface ForgeRule {
   readonly cmd?: "gh" | "glab";
@@ -79,7 +100,10 @@ export function execWith(home: string, f: Forge | undefined): ExecFn {
       const line = args.join(" ");
       f?.calls.push(`${cmd} ${line}`);
       const rule = f?.rules.find((r) => (r.cmd ?? "gh") === cmd && (typeof r.match === "string" ? line.includes(r.match) : r.match.test(line)));
-      if (rule === undefined) return Promise.reject(new Error(`fake forge: unexpected ${cmd} call: ${line}`));
+      if (rule === undefined) {
+        keepStray(cmd, args);
+        return Promise.reject(new Error(`fake forge: unexpected ${cmd} call: ${line}`));
+      }
       return Promise.resolve(result(typeof rule.answer === "function" ? rule.answer(args) : rule.answer));
     }
     if (cmd !== "git") return Promise.reject(new Error(`task tests: unexpected ${cmd} call: ${args.join(" ")}`));
@@ -178,7 +202,7 @@ export function repoOnce(key: string, build: (t: TestCtx) => string): (t: TestCt
 // --- a context of the core ------------------------------------------------------------------------------------------
 
 export interface CoreCtxOpts {
-  /** The fake forge's rules; a forge call outside them is a failure. Nothing is allowed by default. */
+  /** The fake forge's rules; a forge call outside them fails the test file. Nothing is allowed by default. */
   readonly forge?: Forge;
   /** HOME of the git calls and of the context's environment; the root by default. */
   readonly home?: string;

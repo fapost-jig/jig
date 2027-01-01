@@ -12,8 +12,9 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import type { Metafile } from "esbuild";
+import { isMain } from "./is-main.ts";
 
 export const ALLOWED_LICENCES: readonly string[] = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"];
 
@@ -163,7 +164,7 @@ export function checkAll(dir = root): string[] {
   return bad;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   const bad = checkAll();
   if (bad.length > 0) {
     for (const line of bad) console.error(`check-deps: ${line}`);

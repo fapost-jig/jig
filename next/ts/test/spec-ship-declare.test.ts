@@ -112,6 +112,8 @@ test("a ship that would open a pull request refuses before pushing when the acco
   setLocal(dir, "github.account", "dave");
   const headBefore = rev(dir, "HEAD");
   const ship = new SpecShip(dir);
+  // gh holds no token for that account: the refusal under test.
+  ship.forge.rules.unshift({ match: /^auth token --hostname github\.com --user dave$/, answer: { code: 1, stderr: "no oauth token found for github.com account dave" } });
 
   const r = await ship.ship("idea-x", ...MSG);
   assert.equal(r.code, 1, both(r));

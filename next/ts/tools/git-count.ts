@@ -18,7 +18,7 @@ import fs from "node:fs";
 import { createRequire, syncBuiltinESMExports } from "node:module";
 import path from "node:path";
 import { promisify } from "node:util";
-import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.ts";
 
 /** Whether the program a call starts is git. */
 export function isGit(file: unknown): boolean {
@@ -78,7 +78,7 @@ export function sum(d: string): Array<[string, number]> {
   return [...total].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1));
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   if (process.argv.length === 4 && process.argv[2] === "--sum") {
     const rows = sum(process.argv[3] as string);
     for (const [file, n] of rows) process.stdout.write(`${n}\t${file}\n`);
