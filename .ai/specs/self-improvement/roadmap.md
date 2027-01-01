@@ -1,7 +1,7 @@
 # Roadmap — Self-improvement
 
 Destination: Jig sees what each task costs and why review finds what was missed, warns the agent
-before review, and keeps or drops every improvement by its numbers.
+before review, and shows the numbers a person judges an improvement by.
 
 ## Phase 1 — See
 
@@ -32,14 +32,14 @@ to. Done when: a week's findings each carry a reason, and a T2 plan is checked b
 
 Goal: rules do not pile up, loops are caught, and one command gives the whole picture with
 proposals. Done when: `jig-improve` on a month of tasks gives one report whose every proposal is
-backed by repeats or a verdict.
+backed by repeats.
 
 - [x] `JIG-39-compaction-signal` — before the next item, a session that wrote code itself and was compacted advises a fresh one; no counter (Set aside in spec.md)
 - [ ] `rule-to-check` — a rule broken again and checkable by a machine is proposed as a check (after: `missed-findings-review` — it extends its proposals)
-- [ ] `context-budget` — the size of `jig context` per stage, and rules that caught nothing, proposed for cutting (after: `task-metrics` — the size is one of its metrics)
+- [ ] `context-budget` — the size of the knowledge `jig context` gives per stage, and the context each agent starts with and what rereading it costs; no list of rules that caught nothing (Set aside in spec.md) (after: `task-metrics` — the size is one of its metrics)
 - [x] `stuck-detection` — an agent going in circles stops early with the reason in words
-- [ ] `improvement-hypotheses` — Hypotheses and verdicts: every rule, check and new step records its expected effect, judged after N tasks (after: `task-metrics` — verdicts read the numbers)
-- [ ] `jig-improve` — one skill runs all of the above and gives one report with proposals (after: `rule-to-check`; `context-budget`; `stuck-detection`; `improvement-hypotheses` — it runs them)
+- [x] `improvement-hypotheses` — Hypotheses and verdicts: every rule, check and new step records its expected effect, judged after N tasks (after: `task-metrics` — verdicts read the numbers) — dropped (2027-01-01): the numbers are too noisy to judge one improvement (Set aside in spec.md)
+- [ ] `jig-improve` — one skill runs all of the above and gives one report with proposals (after: `rule-to-check`; `context-budget`; `stuck-detection` — it runs them)
 - [x] `JIG-41-jig-bypass-signals` — `--help` answers for every command and `--files` takes a spaced list: the two things agents most often asked in a way Jig did not understand
 - [x] `JIG-26-harness-evals-idea` — a changed instruction can be tried on past cases with known answers before it ships; no standing set of reference tasks (Set aside in spec.md)
 
