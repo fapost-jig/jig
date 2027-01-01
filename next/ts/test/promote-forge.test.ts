@@ -7,8 +7,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, test } from "node:test";
-import { packageRoot, proc, tmpDir } from "./helpers.ts";
-import { PromoForge, promoteBase, promoteRun, takeStrays } from "./promote-kit.ts";
+import { makeProject, packageRoot, proc, tmpDir } from "./helpers.ts";
+import { PromoForge, promoteRun, takeStrays } from "./promote-kit.ts";
 
 const PR = "https://github.com/example/example/pull/7";
 
@@ -54,28 +54,25 @@ describe("the fake forge of the promotion tests", () => {
   });
 
   test("through the core a stray is an answer like any other, and the fake still keeps it", async (t) => {
-    const p = promoteRun(await promoteBase("git")(t));
+    const p = promoteRun(makeProject(tmpDir(t), "git.base_branch: main\n"));
     const r = await p.run.forge.gh(["pr", "edit", PR, "--title", "x"], true);
     assert.equal(r.code, 1);
     assert.deepEqual(takeStrays(), [`gh pr edit ${PR} --title x`]);
   });
 
   test("a test file whose tests all pass fails for a stray call, and names it", (t) => {
+    // That a file with modelled calls alone passes is what every other file of the promotion tests shows.
     const file = path.join(tmpDir(t), "stray.test.mjs");
-    const run = (call: string): ReturnType<typeof proc> => {
-      fs.writeFileSync(
-        file,
-        `import { test } from "node:test";\nimport { PromoForge } from ${JSON.stringify(pathToFileURL(path.join(packageRoot, "test", "promote-kit.ts")).href)};\ntest("ignores what the forge said", () => void new PromoForge().gh(${call}));\n`,
-      );
-      // Without this node takes the child for a file of the run it is started in.
-      const { NODE_TEST_CONTEXT: _, ...env } = process.env;
-      return proc(process.execPath, ["--test", "--test-reporter=spec", file], { cwd: packageRoot, env });
-    };
-    const stray = run('["pr", "close", "7"]');
+    fs.writeFileSync(
+      file,
+      `import { test } from "node:test";\nimport { PromoForge } from ${JSON.stringify(pathToFileURL(path.join(packageRoot, "test", "promote-kit.ts")).href)};\ntest("ignores what the forge said", () => void new PromoForge().gh(["pr", "close", "7"]));\n`,
+    );
+    // Without this node takes the child for a file of the run it is started in. `--test` is needed: a file run as a plain script
+    // exits 0 when only its `after` failed.
+    const { NODE_TEST_CONTEXT: _, ...env } = process.env;
+    const stray = proc(process.execPath, ["--test", "--test-reporter=spec", file], { cwd: packageRoot, env });
     assert.equal(stray.code, 1, stray.stdout);
     assert.match(stray.stdout, /ignores what the forge said/);
     assert.match(stray.stdout, /gh pr close 7/);
-    const told = run('["auth", "status"]');
-    assert.equal(told.code, 0, told.stdout);
   });
 });
