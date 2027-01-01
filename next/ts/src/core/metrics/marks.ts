@@ -15,7 +15,7 @@ import { appendTaskFile, hasState } from "../storage/tasks.ts";
 import { taskDir, validTaskId } from "../storage/state-read.ts";
 import { readAutopilotJournal, readText } from "../storage/taskfiles.ts";
 import { stateGet } from "../task/read.ts";
-import { lastRun, reviewRounds, seconds, segments, stageInProgress } from "./autopilot-journal.ts";
+import { allRuns, lastRun, reviewRounds, seconds, segments, stageInProgress } from "./autopilot-journal.ts";
 import type { RunEvent, Segment } from "./autopilot-journal.ts";
 import { windowFacts } from "./activity.ts";
 import { executorGap, stretchExecutors } from "./executor.ts";
@@ -57,6 +57,24 @@ function scopedMarks(ctx: Pick<JigCtx, "root">, id: string): RunEvent[] {
 export function marksAfterRun(ctx: Pick<JigCtx, "root">, id: string): RunEvent[] {
   if (stateGet(ctx, id, "autopilot") !== "done" || stateGet(ctx, id, "autopilot_handover") === "") return [];
   return scopedMarks(ctx, id);
+}
+
+/**
+ * The record of a task's stages `jig monitor` reads: the journal of its autopilot runs, or the marks where no run, or none
+ * any more, keeps them. All its runs: a task that was taken up again went through the stages of the run before too.
+ */
+export function stageRecord(ctx: Pick<JigCtx, "root">, id: string): RunEvent[] {
+  const runs = allRuns(readAutopilotJournal(ctx, id));
+  if (runs.length === 0) return readMarks(ctx, id);
+  return [...runs, ...marksAfterRun(ctx, id)];
+}
+
+/** The same record with the marks made before the first run too: the stage a task entered before `autopilot start`. */
+export function stageTrail(ctx: Pick<JigCtx, "root">, id: string): RunEvent[] {
+  const record = stageRecord(ctx, id);
+  if (allRuns(readAutopilotJournal(ctx, id)).length === 0) return record;
+  const marks = readMarks(ctx, id);
+  return [...marks.slice(0, marks.length - marksAfterRun(ctx, id).length), ...record];
 }
 
 /** Where the review round of a finding recorded now comes from: the run's journal when the task has one, else the marks. */

@@ -10,10 +10,10 @@ import type { JigCtx } from "../context.ts";
 import { busySeconds } from "../checkout/record.ts";
 import { currentBranch } from "../git/read.ts";
 import { taskWorktrees, worktreeRoot } from "../housekeeping/worktree.ts";
-import { allRuns, stageInProgress } from "../metrics/autopilot-journal.ts";
+import { stageInProgress } from "../metrics/autopilot-journal.ts";
 import type { RunEvent } from "../metrics/autopilot-journal.ts";
 import { hasCodexSessions } from "../metrics/codex.ts";
-import { marksAfterRun, readMarks } from "../metrics/marks.ts";
+import { stageRecord } from "../metrics/marks.ts";
 import { configDir } from "../metrics/transcripts.ts";
 import type { CpuTimes } from "../os/machine.ts";
 import { cpuTimes } from "../os/machine.ts";
@@ -25,7 +25,6 @@ import { recordValue, runtimeDir, takenRecordsOf, takenRecordsOfTask } from "../
 import { isFile, mtimeMs, readText } from "../storage/monitor-files.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { taskDir } from "../storage/state-read.ts";
-import { readAutopilotJournal } from "../storage/taskfiles.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
 import { shippingSince } from "../task/actions.ts";
 import { repairsOf } from "../task/autopilot.ts";
@@ -308,7 +307,7 @@ export class Collector {
       }
       // Somebody does something for it, whether or not anybody entered a stage of it.
       const running = shippingSince(ctx, id) !== "" || worked.has(id);
-      const point = this.events(id).at(-1);
+      const point = stageRecord(this.ctx, id).at(-1);
       // Filed for later: nobody entered a stage of it.
       if (g("branch") === "" && point === undefined && !running) continue;
       // The run is over and nothing goes on for the task: what is left is a person's step, and `jig status` names it.
@@ -328,16 +327,6 @@ export class Collector {
 
   private isOpen(id: string): boolean {
     return ["active", "ready"].includes(stateGet(this.ctx, id, "status"));
-  }
-
-  /**
-   * The record of the task's stages: the journal of its autopilot runs, or the marks where no run, or none any more, keeps them. All
-   * its runs: a task that was taken up again went through the stages of the run before too.
-   */
-  private events(id: string): RunEvent[] {
-    const runs = allRuns(readAutopilotJournal(this.ctx, id));
-    if (runs.length === 0) return readMarks(this.ctx, id);
-    return [...runs, ...marksAfterRun(this.ctx, id)];
   }
 
   private sessions(id: string): Session[] {
@@ -435,7 +424,7 @@ export class Collector {
 
   /** What a task's records say of it, its transcripts read up to now. */
   private hear(id: string): Heard {
-    const events = this.events(id);
+    const events = stageRecord(this.ctx, id);
     const autopilot = stateGet(this.ctx, id, "autopilot");
     // The stages are the run's, after its end too, unless a person took the task over.
     const byItsRun = events[0]?.event === "start" && stateGet(this.ctx, id, "autopilot_handover") === "";
@@ -613,7 +602,7 @@ export class Collector {
   private taskOnScreen(family: Family<Follower>, shown: ReadonlySet<string>): TaskOf {
     const ends = new Map<string, number>();
     const endOf = (task: string): number => {
-      const last = this.events(task).at(-1);
+      const last = stageRecord(this.ctx, task).at(-1);
       return shown.has(task) && last?.event !== "end" ? Infinity : Date.parse(last?.at ?? "1970-01-01T00:00:00Z");
     };
     return (f, s) => {

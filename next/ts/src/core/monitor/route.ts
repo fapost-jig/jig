@@ -5,8 +5,10 @@
 // task's people are there to say so: a night, a pause or a task set aside is no stage's time.
 
 import type { Ctx } from "../context.ts";
-import { isReviewStage, latest, segments, stageInProgress } from "../metrics/autopilot-journal.ts";
+import { isReviewStage, latest, segments } from "../metrics/autopilot-journal.ts";
 import type { RunEvent } from "../metrics/autopilot-journal.ts";
+import { sameStage, stageStates } from "../metrics/stages.ts";
+import type { StageStateRow } from "../metrics/stages.ts";
 import { openDbReadOnly } from "../storage/sqlite.ts";
 import type { Db } from "../storage/sqlite.ts";
 import { isFile } from "../storage/monitor-files.ts";
@@ -69,45 +71,26 @@ export interface Span {
   readonly end: number;
 }
 
-/** The names a stage goes by: the route says `architecture review`, a journal `architecture-review`. */
-const key = (name: string): string => name.trim().replaceAll(" ", "-");
-const REVIEWS: ReadonlySet<string> = new Set(["review", "architecture-review", "independent-review"]);
-/** Two names of one stage. A review is called by its kind in the route, and by the plain word in some journals. */
-const same = (a: string, b: string): boolean => a === b || (REVIEWS.has(a) && REVIEWS.has(b));
-
 /**
  * The rows of a route. `route` is the names in order (task/route.ts, for the task's class and depth); `events` the journal of the
  * runs or the stage marks, whichever records this task; `now` the time in ISO form. A stage the task entered that is not on its
  * route stands after the furthest stage it had passed. A finished run or a finished task has no current stage.
  */
 export function stageRows(route: readonly string[], events: readonly RunEvent[], now: string, usual: ReadonlyMap<string, number>, known: StageFacts = {}): StageRow[] {
-  const names = route.map(key);
-  const current = stageInProgress(events);
-  const entered: string[] = events.filter((e) => e.event === "stage").map((e) => e.text);
   // The stretch that is still going on ends now; after a stop nobody works, and the wait is no part of the stage.
   const run = latest(events);
   const present = [...run, { at: now, event: "end", text: "" }];
   const spent = [...runsBefore(events).flatMap((r) => stretches(r, known)), ...stretches(present, known, true)];
   const total = (of: ReturnType<typeof stretches>, name: string): number | undefined => {
-    const own = of.filter((s) => same(s.stage, name));
+    const own = of.filter((s) => sameStage(s.stage, name));
     return own.length === 0 ? undefined : Math.round(own.reduce((n, s) => n + s.seconds, 0));
   };
   const sum = (name: string): number | undefined => total(spent, name);
-  for (const e of entered) {
-    if (names.some((n) => same(n, e))) continue;
-    const before = entered.slice(0, entered.indexOf(e));
-    const after = names.reduce((at, n, i) => (before.some((b) => same(b, n)) ? i : at), -1);
-    names.splice(after + 1, 0, e);
-  }
-  const at = current === undefined ? -1 : names.findIndex((n) => same(n, current));
-  const reached = names.reduce((m, n, i) => (run.some((e) => e.event === "stage" && same(e.text, n)) ? i : m), -1);
-  const position = at >= 0 ? at : reached + 1;
   const since = events.findLast((e) => e.event === "stage")?.at ?? "";
-  const row = (name: string, i: number): StageRow => {
+  const row = ({ name, state, written }: StageStateRow): StageRow => {
     const label = name.replaceAll("-", " ");
-    const typical = [...usual].find(([k]) => k === name)?.[1] ?? [...usual].find(([k]) => same(k, name))?.[1];
-    const over = name === "consolidate" && known.consolidated === true && (at < 0 || i === at);
-    if (i === at && !over) {
+    const typical = [...usual].find(([k]) => k === name)?.[1] ?? [...usual].find(([k]) => sameStage(k, name))?.[1];
+    if (state === "now") {
       const seconds = sum(name) ?? 0;
       const begun = roundsOf(events, name, known);
       const rounds = begun.length;
@@ -117,15 +100,14 @@ export function stageRows(route: readonly string[], events: readonly RunEvent[],
       if (!isReviewStage(name) || known.reviewing === undefined || known.reviewing.some((s) => s.end >= Date.parse(now))) return { ...its, seconds };
       return { ...its, seconds: seconds === 0 ? undefined : seconds, away: { silent: known.silent, finished: round > 0 } };
     }
-    if (!over && (i > position || (i === position && at < 0))) return { name: label, state: "next", seconds: undefined, usual: typical };
-    const passed = over || entered.some((e) => same(e, name)) || (name === "human-gate" && known.gate === "approved");
-    if (!passed && known.written?.has(name) === true) return { name: label, state: "done", seconds: undefined, usual: typical, written: true };
+    if (state === "next") return { name: label, state, seconds: undefined, usual: typical };
+    if (written === true) return { name: label, state, seconds: undefined, usual: typical, written };
     const rounds = roundsOf(events, name, known).length;
-    return { name: label, state: passed ? "done" : "unrecorded", seconds: sum(name), usual: typical, ...(rounds > 1 ? { rounds } : {}) };
+    return { name: label, state, seconds: sum(name), usual: typical, ...(rounds > 1 ? { rounds } : {}) };
   };
-  return names.map((name, i) => {
-    const r = row(name, i);
-    if (name !== "verify") return r;
+  return stageStates(route, events, known).map((stage) => {
+    const r = row(stage);
+    if (stage.name !== "verify") return r;
     if (known.checking !== undefined) return { ...r, check: { result: "runs", at: Date.parse(now), seconds: known.checking } };
     if (known.waits === true) return { ...r, check: { result: "waits", at: Date.parse(now), seconds: 0 } };
     // One that ended before the stage was entered is not the stage's, and one ahead of it does not pass it.
@@ -194,7 +176,7 @@ export function without(spans: readonly Span[], others: readonly Span[]): Span[]
 
 /** Whether the event at `i` enters a stage: marks of it that follow each other with nothing between them are one time. */
 const entersAnew = (events: readonly RunEvent[], name: string, e: RunEvent, i: number): boolean => {
-  const its = (x: RunEvent | undefined): boolean => x?.event === "stage" && same(x.text, name);
+  const its = (x: RunEvent | undefined): boolean => x?.event === "stage" && sameStage(x.text, name);
   return its(e) && !its(events[i - 1]);
 };
 /**
@@ -203,13 +185,13 @@ const entersAnew = (events: readonly RunEvent[], name: string, e: RunEvent, i: n
  */
 function roundsOf(events: readonly RunEvent[], name: string, { reviews = [] }: StageFacts): number[] {
   const out = new Set<number>();
-  const leaves = (e: RunEvent): boolean => e.event === "start" || (e.event === "stage" && !same(e.text, name));
+  const leaves = (e: RunEvent): boolean => e.event === "start" || (e.event === "stage" && !sameStage(e.text, name));
   /** When the first reviewer began after the last repair, before the stage was left. */
   let anew: number | undefined;
   for (const [i, e] of events.entries()) {
     if (leaves(e)) anew = undefined;
     else if (entersAnew(events, name, e, i)) out.add(anew ?? Date.parse(e.at));
-    else if (e.event === "repair" && isReviewStage(name) && same(events.slice(0, i).findLast((x) => x.event === "stage")?.text ?? "", name)) {
+    else if (e.event === "repair" && isReviewStage(name) && sameStage(events.slice(0, i).findLast((x) => x.event === "stage")?.text ?? "", name)) {
       const left = Date.parse(events.slice(i).find(leaves)?.at ?? "");
       anew = reviews.find((at) => at >= Date.parse(e.at) && !(at >= left));
       if (anew !== undefined) out.add(anew);

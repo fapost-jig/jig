@@ -98,8 +98,8 @@ adapter_codex_instructions_hint() {
 # adapter_codex_session_hook_hint <project-root>
 # Advisory only; writes no file.
 #
-# Codex has no equivalent of Claude Code's SessionStart hook, so there is no
-# in-session trigger to offer. Saying so plainly is the honest answer: the two
+# Jig connects no session-start hook in Codex, so there is no in-session
+# trigger to offer. Saying so plainly is the honest answer: the two
 # runtimes get the same lifecycle semantics, but not the same cheap trigger,
 # and pretending otherwise would leave Codex users assuming housekeeping runs
 # when it never does (domains/housekeeping).
@@ -108,16 +108,16 @@ adapter_codex_instructions_hint() {
 # about it, because a line saying "not installed" that no one can ever act on
 # is noise the reader cannot clear.
 # adapter_codex_install_session_hook <project-root>
-# Nothing to install: Codex has no session-start hook to point at. Declines
+# Nothing to install: Jig connects no session-start hook in Codex. Declines
 # the same way an existing config file does, so `init --session-hook` needs no
 # per-runtime special case.
 adapter_codex_install_session_hook() {
-  printf 'session hook: Codex has no session-start hook to install\n' >&2
+  printf 'session hook: Jig connects no session-start hook in Codex\n' >&2
   return 2
 }
 
 adapter_codex_session_hook_hint() {
-  printf 'housekeeping: Codex has no session-start hook; use a scheduler\n'
+  printf 'housekeeping: Jig connects no session-start hook in Codex; use a scheduler\n'
   printf '  (see .ai/templates/scheduler/README.md).\n'
   return 2
 }

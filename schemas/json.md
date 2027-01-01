@@ -199,12 +199,49 @@ A task:
 | `worktree` | object or null | `{"path", "uncommitted"}`: the worktree, other than the checkout the command ran in, that has the task's branch checked out, and how many files there differ from its HEAD |
 | `gate` | object or null | a T3/T4 design's gate: `{"state", "by", "questions", "answer"}`. `state` `waiting`, `answered` (a person answered this design with `jig task gate <id> answered` and it has not been rewritten since; once it is, the state is `waiting` again), `changed` (the design moved after approval) or `approved`; a program that meets a state it does not know shows the gate as waiting. `by` `human` or `agent`, `null` unless `approved` or `changed`. `questions`: the `## Gate questions` section of the current `design.md` (below), `null` when the design has none. `answer`: the last line of the task's `gate-answers` journal, `{"text", "at", "by", "design"}` — the person's words, when (UTC), `human`, and the hash of the design they answered (different from the current one once the design was rewritten) — or `null` when nobody answered at this gate (adr-20261119-a-gate-takes-an-answer). `null` for any other class, or before `design.md` exists |
 | `autopilot` | object or null | the task's autopilot run: `state` (`on`, `stopped`, `done`), `mode` (`attended`, `unattended`), `repairs` (integer), `stage` and `stage_at` (the last stage the current run entered), `stop_reason` and `stop_at` (the journal's last stop), `phase` (`<spec-id>/<n>` for a task of a phase run), `handover_at` (when a person took the stopped run over, `jig task autopilot <id> handover`), `answered_at` (when a person answered the stop and nothing has resumed the run since, `jig task autopilot <id> answer`); each `null` when there is none. `null` when the task never ran on autopilot |
+| `route` | object or null | the stages of the task's route and where it stands on them: `{"stages": [{"name", "state"}], "current"}` (below). `null` for a task with no class |
 | `pull_request` | object or null | the task's own pull request: `{"url", "state", "ci", "fetched_at", "base", "mergeable", "review"}`. It is the one `jig task ship` opened (`pr_url`), found in the forge cache by its address; when the cache does not have that address, or no `pr_url` is recorded (the pull request was opened by hand), the cache's newest from the task's branch into where its pull request goes: the staging branch on the staging flow for a task cut from `git.base_branch`, otherwise the task's base. `null` when `pr_url` is empty and the cache has none. `url` is `pr_url`, else the cache's address (`null` when it has none). `state` (`open`, `merged`, `closed`) and `ci` (`green`, `red`, `pending`, `none` — no check ran) are what the last `jig housekeeping` heard from the forge, at `fetched_at` (UTC), read from the forge cache below; each `null` when the cache does not say — no cache, no entry, or, for `ci`, a pull request that is not open or a forge whose list carries no checks (GitLab). `base` is the branch the pull request goes into (the cache's line, else where it should go), `mergeable` `mergeable` or `conflicting` for an open one (`null` otherwise), and `review` the review object `{"state", "waiting_for"}` as in `parked`, `null` when the cache holds none: the pull request is not open, an older cache line, a line `jig task ship` recorded before housekeeping ran, a forge that was not asked (GitLab asks only for merge requests into the staging branch, on the staging flow) or one that could not say |
 | `promotion` | object or null | only in a project on the staging flow, right after `pull_request`; absent on any other flow. The pull request that carries the task's work from the staging branch into the base branch: `{"url", "state", "ci", "mergeable", "fetched_at"}`, read from the cache's newest line from the task's branch into its base, `url` from it or else from the address `jig task promote` recorded (`promote_url`); each `null` when the cache does not say. `null` when the cache has no such line and no `promote_url` is recorded, and for a task whose base is not `git.base_branch`: an epic's task is never promoted |
 | `shipping` | object or null | `{"since"}` while a `jig task ship` of this task waits for CI and merges the pull request itself (`agent.git: merge`): `since` is when it began waiting (UTC). `null` when none does: no ship, its process is gone, or the `deadline` it wrote (its CI timeout plus 15 minutes) has passed. Read from `<clone root>/.ai/runtime/shipping/<id>`, which the ship writes and removes; a read deletes nothing |
 | `housekeeping_flags` | array of strings | the flags of the last housekeeping run that still stand for the task — `needs-consolidation`, `wrong-base`, `abandoned?`, `worktree-kept`, `base-unreleased`, `STALE_CANDIDATE` — after the same local recheck the status page makes (a closed task is no longer `needs-consolidation`); `[]` for none |
 | `waivers` | array of objects | the gate hooks a person waived for this task (`jig task waive`), in the order of its `waivers` file: `{"gate", "path", "date", "reason"}`, every value a string; `[]` for none (adr-20261114-a-person-waives-a-gate-hooks-refusal-for-one-task) |
 | `actions` | array of objects | what a person may do next with the task: every row of the actions table below, in its order |
+
+### Route
+
+`route.stages` lists the stages `jig task route <id>` prints on its `route:` line, in its order and with its names (`human gate`,
+`architecture review`), at the task's depth (full, lean, hotfix). Each stage has a `state`:
+
+| `state` | Meaning |
+|---|---|
+| `passed` | the task is past it |
+| `current` | the task is at it |
+| `ahead` | the task has not got to it, or has to go through it again (a repair sends a task back) |
+| `unknown` | Jig has no record that says. It does not mean the stage was skipped |
+
+The records are the autopilot journal (the marks a stage made before the run started included), or without autopilot the marks
+`jig context resolve --task <id> --stage <stage>` writes, then `gate.state`, `knowledge_consolidated` and `status` of the same
+row. A document of a stage alone is not a record of it. The states follow these rules:
+
+- A closed task (`consolidated`): a stage with a record is `passed`, `consolidate` is `passed`, the others are `unknown`; nothing is `current` or `ahead`.
+- A task with no record: every stage `ahead` for an `active` task not yet started, an approved gate included. Any other is all `unknown`, but for an approved gate and the `verify` of a `ready` task, which are `passed`. The two rules after the next one do not apply to it.
+- Otherwise the task stands at the stage that goes on, else at the last one entered. A stage before it is `passed` with a record and `unknown` without one; a stage after it is `ahead`. A stage a `handover` cut off is `unknown`, and so is one an `end` cut off before the knowledge decision; a stopped run keeps its stage `current`.
+  - `human gate` follows `gate.state`. `approved`: `passed`, and no stage before it is `current`. `waiting`, `answered`, `changed` while the task is before `implement`: the gate is `current`. From `implement` on, a gate that is not `approved` is `unknown`.
+  - `consolidate` is `current` once the knowledge decision is recorded, no other stage goes on and no gate waits, and `passed` only when the task is closed. The stages before it are then `passed` or `unknown`, never `ahead`.
+- An `abandoned` or `archived` task has nothing `current`: what was is `unknown`. Read `status` first.
+
+`current` is the name of the stage that is `current`, or `null`. At most one stage is `current`, and it is the one `current`
+names. The exception is a stage that goes on and is not on the route: then `current` names it and no stage in `stages` is
+`current`. A class changed on the way does it (`plan` of a task lowered to T1), and so does a stage run by hand: `analyze`
+during the discovery of a T3, `review` of a T1.
+
+Known gaps without autopilot: `plan`, `design`, a T4's `specify` and `alternatives`, and the repair after a review leave no
+mark, so `current` stays at the stage before, and such a stage reads `unknown` once the task is past it. Work gone on with by
+hand after a run's `end` leaves no mark either. A run a person took over (`handover`) is read from its journal and the marks
+made after it.
+
+`autopilot.stage` is not the same field: it is written with hyphens (`architecture-review`), is `null` again after a resume and
+stays after the run has ended. `route` in `jig metrics --json` is something else too: an array of names.
 
 ### Actions
 

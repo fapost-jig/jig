@@ -35,7 +35,7 @@ To add it by hand, put this in your project's `.claude/settings.json`:
 If the file already has a `SessionStart` array, add the entry to it rather than
 replacing it. `jig status` reports whether the hook is installed.
 
-Codex has no SessionStart equivalent, so Codex users should use a scheduler below.
+Jig connects no session-start hook in Codex, so Codex users should use a scheduler below.
 
 ## 2. External scheduler
 

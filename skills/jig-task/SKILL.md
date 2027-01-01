@@ -75,6 +75,16 @@ goes ahead of it only when you say so in words: its priority against the named o
 A free slot is filled by what `queue next` names; a `jig task start` refusal is never bypassed
 without saying the reason to the person in words, and the same reason goes into `--reason`.
 
+**A long session hands the next item on.** Before you start the next task, or the next item of an epic or a
+plan, look at your own session. If it wrote the code of an earlier one itself and its context was compacted
+(your conversation begins with a summary of its earlier part), first write the decisions that live only in
+this conversation into the documents of the task they bear on ([handoff](references/handoff.md); for a task
+not started yet, only its `task` document: writing any other takes the task for this session), then advise
+the person in one line to take the next one in a fresh session and keep this one for coordinating. It is
+advice, given once in a session: the person's word settles it, and you neither stop the work nor open a
+session on your own. It is not for a session that only coordinates (`jig-autopilot` §7), a subagent, or a
+small leftover of the work in hand.
+
 When the person asks to set priorities or to order the tasks, follow
 [task priority](references/priority.md): the answer is written to the queue, not listed in the chat.
 

@@ -131,6 +131,10 @@ proactive about it, not only learn after the fact.)
   exist.
 - Evaluating Jig on reference tasks (`harness-evals-idea`) — set aside until `task-metrics` gives a
   baseline; it is the fog item of the roadmap.
+- A compaction counter with a threshold — set aside 2027-01-01: over 201 sessions of this repository harm
+  after compactions could be neither shown nor ruled out, and at two or more compactions 10 of 175
+  `task start` calls came from a session that led tasks itself; reopen when a second project shows a
+  decision lost in a compacted session although the advice was in place.
 - unexplored: charts in Jig UI over `jig metrics --json`.
 - unexplored: how this spec meets `agent-boundaries` (what an agent may do without asking).
 

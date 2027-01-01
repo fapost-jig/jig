@@ -20,7 +20,7 @@ paths:
   - tests/ci-ts-matrix.t.sh
   - next/ts/tools/affected-tests.ts
 summary: Why CI runs the TypeScript suite in a ts job of its own, dealt by time into shares — on Linux alone on a pull request that is not a release, on Linux and Windows on a push to main that releases nothing, on Linux, macOS and Windows everywhere else — with ts-checks and a rollback proof that 0.51.2 reads what the port wrote; which shell tests remain and why .github/scripts stay bash.
-reviewed_at: 2026-12-26
+reviewed_at: 2027-01-01
 ---
 # CI runs the TypeScript suite in a job of its own, on every platform (on Linux alone for a pull request since 2026-12-16), with a rollback proof
 
@@ -287,3 +287,8 @@ goes back with `jig self-update --version 0.51.2` must find their project readab
 > `ci-ts-matrix.sh` takes that script's answer in place of the branch. The bash suite's macOS share and `os-adapters` leave an
 > ordinary push to `main` too, and during the pause that ADR describes only an untagged version keeps macOS in a push; an open
 > `red-main` issue and a late daily run do not.
+
+> **Amendment (2027-01-01): a field and an action added since.** `task list --json` is no longer compared whole either, as the
+> 2026-12-16 amendment on keys said of every read but `config keys`: `NEW_TASK_FIELDS` and `NEW_ACTIONS` in the rollback test
+> name the task fields (`route`) and action ids (`switch-to-base`) 0.51.2 does not have. They are for what a reader works out
+> as it answers, never for something stored in a project's files.
