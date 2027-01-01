@@ -126,56 +126,64 @@ export async function shortRev(ctx: JigCtx, rev: string): Promise<string> {
 }
 
 /**
+ * One path of a `--files` list as the repository-relative path `who` reads: `\\` read as `/`, `./` and repeated `/`
+ * collapsed, a trailing `/` dropped, an absolute path inside the project made relative; "" for a blank one. A path outside
+ * the project, with a `..` segment, or naming the root is refused.
+ */
+export function rootRelative(ctx: JigCtx, rawLine: string, who: string): string {
+  const rootMsg = `${who}: --files names the project root; name files or a directory inside it`;
+  const root = ctx.root.endsWith("/") ? ctx.root.slice(0, -1) : ctx.root;
+  const rootP = vfs.physicalDir(ctx.root) ?? "";
+  let line = rawLine.replace(/^[ \t\n\v\f\r]+/, "").replace(/[ \t\n\v\f\r]+$/, "").replaceAll("\\", "/");
+  if (line === "") return "";
+  // A Git Bash path inside the list reaches the port unconverted (`/tmp/...`, `/c/...`): bash reads it as that directory.
+  line = fromGitBash(line);
+  const drive = /^([A-Za-z]):\/(.*)$/s.exec(line);
+  if (drive !== null && !/^[A-Za-z]:\//.test(root)) line = `/${(drive[1] as string).toLowerCase()}/${drive[2] as string}`;
+  for (;;) {
+    if (line.includes("//")) line = line.replaceAll("//", "/");
+    else if (line.includes("/./")) line = line.replaceAll("/./", "/");
+    else if (line === "/") break;
+    else if (line.endsWith("/.") || line.endsWith("/")) {
+      line = line.slice(0, line.lastIndexOf("/"));
+      if (line === "") line = "/";
+    } else break;
+  }
+  if (`/${line}/`.includes("/../")) throw die(`${who}: --files path is outside the project (.. segment): ${line}`);
+  if (paths.isAbsolute(line)) {
+    if (line === root || line === rootP) throw die(rootMsg);
+    if (line.startsWith(`${root}/`)) line = line.slice(root.length + 1);
+    else if (line.startsWith(`${rootP}/`)) line = line.slice(rootP.length + 1);
+    else {
+      let dir = line.slice(0, Math.max(line.lastIndexOf("/"), 0));
+      let rest = line.slice(line.lastIndexOf("/") + 1);
+      while (dir !== "" && !vfs.isDir(dir)) {
+        rest = `${dir.slice(dir.lastIndexOf("/") + 1)}/${rest}`;
+        dir = dir.slice(0, Math.max(dir.lastIndexOf("/"), 0));
+      }
+      // What is left of a drive path is its drive (`C:`), which to Windows is that drive's current directory, not its root.
+      if (dir !== "" && !paths.isAbsolute(dir)) throw die(`${who}: --files path is outside the project: ${line}`);
+      if (dir !== "") dir = vfs.physicalDir(dir) ?? dir;
+      const joined = `${dir}/${rest}`;
+      if (joined === rootP) throw die(rootMsg);
+      if (joined.startsWith(`${rootP}/`)) line = `${dir.slice(rootP.length)}/${rest}`.replace(/^\//, "");
+      else throw die(`${who}: --files path is outside the project: ${line}`);
+    }
+  }
+  while (line.startsWith("./")) line = line.slice(2);
+  if (line === ".") throw die(rootMsg);
+  return line;
+}
+
+/**
  * `_verify_named_files`: the `--files` list, one repository-relative path per line, sorted and unique. A path outside the
  * project, with a `..` segment, or naming the root is refused, as is a list with nothing in it.
  */
 export function namedFiles(ctx: JigCtx, raw: string): string[] {
-  const rootMsg = "verify: --files names the project root; name files or a directory inside it";
-  const root = ctx.root.endsWith("/") ? ctx.root.slice(0, -1) : ctx.root;
-  const rootP = vfs.physicalDir(ctx.root) ?? "";
   const out: string[] = [];
-  const input = raw === "" ? [""] : raw.split("\n");
-  for (const rawLine of input) {
-    let line = rawLine.replace(/^[ \t\n\v\f\r]+/, "").replace(/[ \t\n\v\f\r]+$/, "").replaceAll("\\", "/");
-    if (line === "") continue;
-    // A Git Bash path inside the list reaches the port unconverted (`/tmp/...`, `/c/...`): bash reads it as that directory.
-    line = fromGitBash(line);
-    const drive = /^([A-Za-z]):\/(.*)$/s.exec(line);
-    if (drive !== null && !/^[A-Za-z]:\//.test(root)) line = `/${(drive[1] as string).toLowerCase()}/${drive[2] as string}`;
-    for (;;) {
-      if (line.includes("//")) line = line.replaceAll("//", "/");
-      else if (line.includes("/./")) line = line.replaceAll("/./", "/");
-      else if (line === "/") break;
-      else if (line.endsWith("/.") || line.endsWith("/")) {
-        line = line.slice(0, line.lastIndexOf("/"));
-        if (line === "") line = "/";
-      } else break;
-    }
-    if (`/${line}/`.includes("/../")) throw die(`verify: --files path is outside the project (.. segment): ${line}`);
-    if (paths.isAbsolute(line)) {
-      if (line === root || line === rootP) throw die(rootMsg);
-      if (line.startsWith(`${root}/`)) line = line.slice(root.length + 1);
-      else if (line.startsWith(`${rootP}/`)) line = line.slice(rootP.length + 1);
-      else {
-        let dir = line.slice(0, Math.max(line.lastIndexOf("/"), 0));
-        let rest = line.slice(line.lastIndexOf("/") + 1);
-        while (dir !== "" && !vfs.isDir(dir)) {
-          rest = `${dir.slice(dir.lastIndexOf("/") + 1)}/${rest}`;
-          dir = dir.slice(0, Math.max(dir.lastIndexOf("/"), 0));
-        }
-        // What is left of a drive path is its drive (`C:`), which to Windows is that drive's current directory, not its root.
-        if (dir !== "" && !paths.isAbsolute(dir)) throw die(`verify: --files path is outside the project: ${line}`);
-        if (dir !== "") dir = vfs.physicalDir(dir) ?? dir;
-        const joined = `${dir}/${rest}`;
-        if (joined === rootP) throw die(rootMsg);
-        if (joined.startsWith(`${rootP}/`)) line = `${dir.slice(rootP.length)}/${rest}`.replace(/^\//, "");
-        else throw die(`verify: --files path is outside the project: ${line}`);
-      }
-    }
-    while (line.startsWith("./")) line = line.slice(2);
-    if (line === "") continue;
-    if (line === ".") throw die(rootMsg);
-    out.push(line);
+  for (const rawLine of raw.split("\n")) {
+    const line = rootRelative(ctx, rawLine, "verify");
+    if (line !== "") out.push(line);
   }
   if (out.length === 0) throw die("verify: --files is empty");
   return sortBytes([...new Set(out)]);

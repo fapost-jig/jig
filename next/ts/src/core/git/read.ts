@@ -84,3 +84,12 @@ export async function touchedFiles(ctx: GitCtx, base: string, floor?: string): P
   out.push(...(await names(ctx, ["ls-files", "--others", "--exclude-standard"])));
   return sortBytes([...new Set(out.filter((l) => l !== ""))]);
 }
+
+/** The words that are no path of git's index under `root` either; each is asked literally, no pattern. */
+export async function notInIndex(ctx: Ctx, root: string, words: readonly string[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const word of words) {
+    if ((await git(ctx, root, ["ls-files", "--error-unmatch", "--", `:(literal)${word}`])).code !== 0) out.push(word);
+  }
+  return out;
+}

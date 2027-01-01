@@ -18,6 +18,7 @@ import { bashTempDir, paths } from "../core/os/paths.ts";
 import { cfg, localConfigFile } from "../core/storage/config.ts";
 import { isDir, readText, removeTree, tempDirIn, writeSecretFile, writeText } from "../core/storage/notify.ts";
 import { cloneRoot } from "../core/storage/revision.ts";
+import { NOTIFY_USAGE } from "../core/usage.ts";
 
 /** `_NOTIFY_ASK_SECONDS`: how long a read waits for a person who may never type. */
 export const ASK_SECONDS = 300;
@@ -38,9 +39,7 @@ export async function runNotify(args: readonly string[], project: LooseProject, 
     case "help":
     case "-h":
     case "--help":
-      io.out("usage: jig notify setup    ask for the Telegram bot token (hidden) and chat id in your\n");
-      io.out("                           own terminal, write them to .ai/config.local.yaml, send a test\n");
-      io.out("       jig notify test     send one test message now, the way autopilot sends its own\n");
+      io.out(NOTIFY_USAGE);
       return 0;
     case "":
       throw die("notify: missing subcommand (usage: jig notify setup|test)");

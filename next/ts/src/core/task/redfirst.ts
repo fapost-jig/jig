@@ -264,7 +264,7 @@ export async function taskRed(ctx: JigCtx, args: readonly string[]): Promise<str
         out += `${f}: red, never green after a code change\n`;
         break;
       default:
-        out += `${f}: never red\n`;
+        out += `${f}: never red\n  a red run counts when jig verify --files names exactly one risk test\n`;
     }
     if (s.log !== "") out += `  red log: ${s.log}\n`;
   }

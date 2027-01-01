@@ -7,6 +7,15 @@ Use these commands when you want to inspect or manage Jig yourself. Run them fro
 folder. The examples use `jig` on your `PATH`; `.ai/scripts/jig` runs the project's installed copy
 explicitly. In PowerShell, use `.ai\scripts\jig.cmd` for that local copy.
 
+`-h` or `--help` right after a command or its subcommand prints the usage and runs nothing:
+
+```bash
+jig knowledge summary --help
+jig context guard --help
+```
+
+With `jig gh` the word goes to `gh`.
+
 <Info>
   **Commands keep the records; the agent does the work.** Creating a task in the terminal does
   not start an AI session or write code. Return to your agent and ask it to continue the named task.
@@ -680,6 +689,7 @@ When all that changed are small fixes a colleague asked for on the pull request,
 [one command](/working-with-tasks#when-a-colleague-asks-for-changes-on-the-pull-request) refreshes the receipt.
 `jig task red` lists, for each test the task's plan names against a risk, whether it was seen failing
 before the code made it pass ([A test for each risk](/working-with-tasks#a-test-for-each-risk-is-seen-failing-first)).
+Under `never red` it says which run counts.
 
 ## Ask which knowledge applies
 
@@ -694,7 +704,11 @@ with `--ids` when needed. For an investigation without a task, pass explicit fil
 jig context resolve --no-task --files README.md --catalog
 ```
 
-Replace `README.md` with the actual paths you are investigating. To record documents you have
+Replace `README.md` with the actual paths you are investigating. Name the subcommand before `--files`:
+its paths may be separated by spaces, as `jig verify --files` takes them. `jig context acknowledge` alone
+takes them comma-separated, so a pattern cannot record documents nobody opened. The paths are read as
+`jig verify --files` reads them: `./src/a.ts` and an absolute path inside the project mean `src/a.ts`, and a
+path outside the project is refused. To record documents you have
 actually read, use `jig context acknowledge`; `jig context guard` checks that record and names
 why each document it still asks for is owed (`global`, `paths: skills/**`, `domains: knowledge`):
 
@@ -868,8 +882,17 @@ jig verify --files src/a.php,src/b.php
 git diff --name-only | jig verify --files -
 ```
 
-The list is comma-separated, or `-` reads one path per line from standard input, as
-`jig context --files` does. Relative paths are relative to the project root, not the current directory. Paths are made relative to the project, with `/./` and repeated `/` collapsed and a
+The paths are separated by commas or spaces, or `-` reads one path per line from standard input, as
+`jig context --files` does. In a spaced list, which a shell pattern such as `src/*.php` gives, every word
+up to the next flag is a path; such a list is refused when it holds a folder (name its files), or a path
+that is there from the current directory and not from the project root. A word of the list
+that is no file and is not in git's index is still read as a path, and a note on stderr names it.
+
+```bash
+jig verify --files src/a.php src/b.php
+```
+
+Relative paths are relative to the project root, not the current directory. Paths are made relative to the project, with `/./` and repeated `/` collapsed and a
 trailing `/` (a directory) dropped; one outside the project, with a `..` segment, or naming the
 project root itself is refused, and so is an empty list. A path that no longer exists is fine,
 for a file you deleted. The named files replace the list of changed files, and `--files` cannot be

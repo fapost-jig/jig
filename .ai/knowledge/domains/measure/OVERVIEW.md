@@ -183,6 +183,24 @@ that path (ADR-0027).
   pure function of the repository. That is what lets a measurement command exist without
   an LLM (ADR-0001).
 
+## Considered and not built
+
+A meter of bypasses (2027-01-01): where an agent got no answer from the CLI and went for it by hand, counted
+from the transcripts. A probe over three weeks of this repository's Claude Code transcripts (45,115 tool calls):
+
+- failed calls, as the runtime marks them: 678, mostly ordinary (a `grep` without a match, a denied
+  permission, exit 1 as an answer), and followed by a good call after one model call at the median and at
+  the 90th percentile, so the number tells nothing apart;
+- reads of Jig's internal files: 532; of 36 read by eye, a command was missing in 8 and existed unused in 10;
+- answers saying Jig did not understand (an unknown argument, a usage refusal): 602, of which the runtime
+  marked only 41 as failed, the rest hidden by a pipe or `;`. 18 of 20 read by eye were real gaps.
+
+The last is the signal worth having, and fixing what it showed was cheaper than counting it (`--help`,
+spaced `--files`, task commands missing from `jig help`, `never red` without a reason). To count again,
+search the output of the calls for `jig: error:` lines naming an unknown argument or a usage, never the
+runtime's mark of a failed call. A count would keep only the command's name, a flag's name from Jig's own
+words, a number and a day: a transcript holds a customer's code and secrets.
+
 ## Known gap
 
 Nothing rotates `.ai/runtime/housekeeping.log`, and this domain is the reason it now has

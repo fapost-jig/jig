@@ -11,6 +11,7 @@ import { checkoutBase } from "../core/checkout/base.ts";
 import { checkoutTask } from "../core/checkout/task.ts";
 import { refresh } from "../core/owntree/refresh.ts";
 import { WRITES_USAGE, writesList, writesShip } from "../core/owntree/writes.ts";
+import { CHECKOUT_USAGE } from "../core/usage.ts";
 
 export interface OwnTreeIo {
   out(text: string): void;
@@ -36,8 +37,6 @@ async function writesMain(project: () => Promise<JigCtx>, args: readonly string[
       throw new JigError("usage", `writes: unknown subcommand: ${sub}; ${WRITES_USAGE}`);
   }
 }
-
-const CHECKOUT_USAGE = "usage: jig checkout base [--from <branch>] [--json]\n       jig checkout task <id>";
 
 /** `jig checkout base|task`. Only `base` answers `--json`: to `task` it is an argument like any other, and refused. */
 async function checkoutMain(project: () => Promise<JigCtx>, args: readonly string[], json: boolean, io: OwnTreeIo): Promise<string> {

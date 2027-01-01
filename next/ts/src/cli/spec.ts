@@ -6,6 +6,7 @@
 // words and run as the producer of `json_run` (the envelope). After a write the status page is redrawn where it exists, as bash's
 // jig_status_page_touch and jig_status_page_flush did: `touched` below, and a draft's write, rename and drop mark it dirty.
 
+import { SPEC_USAGE } from "../core/usage.ts";
 import { checkJigNow, nowUtc, systemClock } from "../core/clock.ts";
 import type { Clock, Env } from "../core/clock.ts";
 import { recordCheckout } from "../core/checkout/record.ts";
@@ -36,8 +37,7 @@ import { pageFlushLater, pageTouchLater } from "../core/status/status.ts";
 import { epicFinishRefusal, finishingDeferral } from "../core/task/epic-audit.ts";
 import { issueFromId } from "../core/task/new.ts";
 
-export const SPEC_USAGE =
-  "usage: jig spec new <id> | jig spec resume <id> | jig spec list [--json] | jig spec read <id> spec|roadmap [--json] | jig spec draft write <id> --from <file>|- | jig spec draft rename <id> <new-id> | jig spec draft list | jig spec draft drop <id> | jig spec plan <id> --phase <n> [--format text|tsv] | jig spec stop <id> --phase <n> --reason <text> | jig spec done <task-id> | jig spec drop <task-id> [--revision <n>] [--json] | jig spec link <spec-id> <task-id> | jig spec item add <id> --phase <n> --text <t> [--after <item> | --top | --bottom] | jig spec item move <id> <item> [--phase <n>] [--after <item> | --top | --bottom] | jig spec item check <id> <item> | --merged | jig spec item file <id> <item> --task <task-id> | --new <task-id> [--goal <text>] (each [--revision <n>] [--json]; <item>: its task id, its name before the dash, its whole text or its handle i-…) | jig spec close <id> [--leftovers-handled] | jig spec remove <id> [--dry-run] [--abandon-unstarted] | jig spec epic <id> [--release patch|minor|major | --finish [--leftovers-handled] | --reopen] | jig spec ship <id> [--message-file <file>] [--title <t>] [--body-file <file>]";
+export { SPEC_USAGE };
 
 export interface SpecIo {
   /** Bytes for standard output. */
