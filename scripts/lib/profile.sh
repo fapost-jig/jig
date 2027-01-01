@@ -327,7 +327,7 @@ _jp_decide_raw() {
   # A decision's filters are space-separated whatever IFS the caller left.
   local fn="$1" f decision tok IFS=$' \t\n'
   if [ -n "${JIG_VERIFY_MAPPED:-}" ] && [ -f "${JIG_VERIFY_MAPPED:-}" ]; then
-    while IFS="$(printf '\t')" read -r f decision; do
+    while IFS=$'\t' read -r f decision; do
       [ -n "$f" ] || continue
       case "$decision" in
         '?') "$fn" "$f" ;;
@@ -367,26 +367,27 @@ jp_decide() {
   return 0
 }
 
-# _jp_cause_raw <builtin-fn> — the changed paths <builtin-fn> answers ALL for,
-# in the order they were read. A function of its own for the same bash 3.2
-# reason as _jp_decide_raw.
+# _jp_cause_raw <builtin-fn> — the first changed path <builtin-fn> answers ALL
+# for, in the order they are read; <builtin-fn> is not asked about the paths
+# after it. A function of its own for the same bash 3.2 reason as
+# _jp_decide_raw.
 _jp_cause_raw() {
   local fn="$1" f decision IFS=$' \t\n'
   if [ -n "${JIG_VERIFY_MAPPED:-}" ] && [ -f "${JIG_VERIFY_MAPPED:-}" ]; then
-    while IFS="$(printf '\t')" read -r f decision; do
+    while IFS=$'\t' read -r f decision; do
       [ -n "$f" ] || continue
       case "$decision" in
         '?')
           # An `if`, not `a && b`: under set -e a non-matching path as the
           # loop body's last command would end the loop and truncate the answer.
-          if jp_has_line ALL "$("$fn" "$f")"; then printf '%s\n' "$f"; fi
+          if jp_has_line ALL "$("$fn" "$f")"; then printf '%s\n' "$f"; return 0; fi
           ;;
       esac
     done < "$JIG_VERIFY_MAPPED"
   else
     while IFS= read -r f; do
       [ -n "$f" ] || continue
-      if jp_has_line ALL "$("$fn" "$f")"; then printf '%s\n' "$f"; fi
+      if jp_has_line ALL "$("$fn" "$f")"; then printf '%s\n' "$f"; return 0; fi
     done < "$JIG_VERIFY_FILES"
   fi
   return 0
@@ -405,9 +406,6 @@ _jp_cause_raw() {
 jp_decide_cause() {
   local out
   jp_scoped || return 0
-  # Not `| head -1`: the writer is a bash function, and a reader that stops
-  # before the end of its input leaves it with SIGPIPE, which pipefail reads
-  # as a failure (conventions/shell.md). Take the first line from the string.
   out=$(_jp_cause_raw "$1" | sed '/^$/d')
   [ -n "$out" ] || return 0
   printf '%s\n' "${out%%$'\n'*}"
@@ -547,10 +545,27 @@ jp_first_missing() {
 # node_modules or a nested worktree is never walked; outside git, a find
 # that prunes the usual dependency directories.
 jp_files() {
+  local list f
+  # One git call where it answers; stderr is dropped on the group, as a
+  # redirection inside $( ) costs one more fork. The loop keeps a subshell, so a
+  # reader that stops early ends the loop and not jp_files. `if`, not `&&`: git
+  # also lists a file that is gone from the disk, and one at the end of the list
+  # would end a `set -e` caller. The list is split on newlines, globbing off.
+  if { list=$(git ls-files -co --exclude-standard); } 2>/dev/null; then
+    (
+      set -f
+      IFS=$'\n'
+      for f in $list; do
+        if [ -f "$f" ]; then printf '%s\n' "$f"; fi
+      done
+    )
+    return 0
+  fi
+  # No listing: outside git, or git failed.
   if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     git ls-files -co --exclude-standard 2>/dev/null \
       | while IFS= read -r f; do
-          [ -f "$f" ] && printf '%s\n' "$f"
+          if [ -f "$f" ]; then printf '%s\n' "$f"; fi
         done
     return 0
   fi
