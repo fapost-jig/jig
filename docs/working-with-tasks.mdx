@@ -405,7 +405,8 @@ midway, a retry, a cancel, a second run and a setting changed while it runs. Tha
 T3/T4 design) and the review check the list against the code.
 
 `jig task red <id>` lists each test: `proven`, `red, never green after a code change`, `never red`, or
-`skipped: <reason>`; the reviewer reads the log of each failing run, kept in the task's workspace. A test
+`skipped: <reason>`. A failing run counts only when `jig verify --files` names exactly one of those tests, and
+`never red` says so. The reviewer reads the log of each failing run, kept in the task's workspace. A test
 that cannot fail (it guards behaviour that was already right) is skipped on purpose with
 `jig task red <id> --skip <file> --reason <text>`. For T2 and up, `jig task set <id> status ready` refuses
 while a test is neither proven nor skipped; for T1 it only warns; and a task filed before this check was

@@ -3,9 +3,11 @@
 
 import type { JigCtx, Output } from "../core/context.ts";
 import { die } from "../core/errors.ts";
+import { CTX_USAGE } from "../core/usage.ts";
 import { resolveContext } from "../core/context/resolve.ts";
 import { resolveSelectors } from "../core/context/selectors.ts";
 import type { RawSelectors } from "../core/context/selectors.ts";
+import { rootedList } from "../core/context/files.ts";
 import { statelessContext } from "../core/context/stateless.ts";
 import { validStage } from "../core/context/selectors.ts";
 import type { AcknowledgeOptions } from "../core/context/ledger.ts";
@@ -13,15 +15,6 @@ import { acknowledge, pending } from "../core/context/ledger.ts";
 import { guardWithRules } from "../core/context/rules.ts";
 import { reviewDir } from "../core/task/receipt.ts";
 import type { Format, StatelessOptions } from "../core/context/stateless.ts";
-
-export const CTX_USAGE = `usage: jig context [--task <id>] [--files <list>|-] [--domains a,b] [--all] [--format list|paths]
-       jig context resolve   [selectors] [--catalog]
-       jig context pending   [selectors]
-       jig context guard     [selectors]
-       jig context acknowledge --task <id> [--stage <stage> | --revoke] --files <list>|-
-
-selectors: --task <id>|--no-task --stage <stage> --files <list>|- --domains a,b --topics a,b --ids a,b --all`;
-
 
 function parseStateless(args: readonly string[]): StatelessOptions {
   let task = "";
@@ -195,7 +188,7 @@ function parseAcknowledge(args: readonly string[]): AcknowledgeOptions {
 export async function runContext(ctx: JigCtx, args: readonly string[], stdin: () => Promise<string>, out: Output): Promise<number> {
   const first = args[0] ?? "";
   if (first === "pending" || first === "guard") {
-    const selectors = await resolveSelectors(ctx, parseSelectorArgs(args.slice(1)), stdin, out);
+    const selectors = await resolveSelectors(ctx, ...rootedList(ctx, parseSelectorArgs(args.slice(1)), stdin), out);
     if (first === "guard") return guardWithRules(ctx, selectors, out, reviewDir);
     await pending(ctx, selectors, out);
     return 0;
@@ -205,10 +198,10 @@ export async function runContext(ctx: JigCtx, args: readonly string[], stdin: ()
     return 0;
   }
   if (first === "resolve") {
-    const selectors = await resolveSelectors(ctx, parseSelectorArgs(args.slice(1)), stdin, out);
+    const selectors = await resolveSelectors(ctx, ...rootedList(ctx, parseSelectorArgs(args.slice(1)), stdin), out);
     return resolveContext(ctx, selectors, out);
   }
   if (first !== "" && !first.startsWith("-")) throw die(CTX_USAGE);
-  await statelessContext(ctx, parseStateless(args), stdin, out);
+  await statelessContext(ctx, ...rootedList(ctx, parseStateless(args), stdin), out);
   return 0;
 }

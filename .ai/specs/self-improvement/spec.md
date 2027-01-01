@@ -135,6 +135,10 @@ proactive about it, not only learn after the fact.)
   after compactions could be neither shown nor ruled out, and at two or more compactions 10 of 175
   `task start` calls came from a session that led tasks itself; reopen when a second project shows a
   decision lost in a compacted session although the advice was in place.
+- A meter of the times an agent went round the CLI (failed calls and reads of Jig's own files, from
+  transcripts) — set aside: mostly ordinary work (domain-measure, "Considered and
+  not built"); reopen when `lesson-into-jig` gives such a lesson a path into Jig, or a recount again finds
+  many commands Jig did not understand.
 - unexplored: charts in Jig UI over `jig metrics --json`.
 - unexplored: how this spec meets `agent-boundaries` (what an agent may do without asking).
 

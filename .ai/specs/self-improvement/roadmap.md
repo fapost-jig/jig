@@ -40,13 +40,14 @@ backed by repeats or a verdict.
 - [ ] `stuck-detection` — an agent going in circles stops early with the reason in words
 - [ ] `improvement-hypotheses` — Hypotheses and verdicts: every rule, check and new step records its expected effect, judged after N tasks (after: `task-metrics` — verdicts read the numbers)
 - [ ] `jig-improve` — one skill runs all of the above and gives one report with proposals (after: `rule-to-check`; `context-budget`; `stuck-detection`; `improvement-hypotheses` — it runs them)
+- [x] `JIG-41-jig-bypass-signals` — `--help` answers for every command and `--files` takes a spaced list: the two things agents most often asked in a way Jig did not understand
 - [ ] fog: evaluating Jig on reference tasks (`harness-evals-idea`) — needs the baseline of Phase 1 before its question can be stated
 
 ## Waves
 
 1. `task-metrics`; `check-on-edit`; `tests-red-first`; `plan-check-fresh`; `JIG-28-exemplars-in-knowledge`; `stuck-detection`; `rules-live-in-knowledge`; `JIG-39-compaction-signal`; `state-transition-inventory`; `JIG-33-trace-bug-to-task`
 2. `past-findings-in-context`; `missed-findings-review`; `context-budget`; `improvement-hypotheses`
-3. `lesson-into-jig`; `rule-to-check`
+3. `lesson-into-jig`; `rule-to-check`; `JIG-41-jig-bypass-signals`
 4. `jig-improve`
 
 <!--

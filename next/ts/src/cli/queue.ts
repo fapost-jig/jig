@@ -9,9 +9,7 @@ import type { WriteRequest } from "../core/queue/change.ts";
 import { queueList } from "../core/queue/list.ts";
 import { adviceJson, adviceText, queueAdvice } from "../core/queue/next.ts";
 import { queuePrune } from "../core/queue/prune.ts";
-
-export const QUEUE_USAGE =
-  "usage: jig queue [list] [--json] | jig queue next [--json] | jig queue set <ref> --priority <0-5|none> | jig queue move <ref> (--before <ref> | --after <ref> | --top | --bottom) | jig queue depend <ref> --on <ref> --reason <text> | jig queue undepend <ref> --on <ref> | jig queue remove <ref> | jig queue request <ref> pause [--reason <text>] | jig queue cancel <ref> pause | jig queue prune [--dry-run]; every write takes [--revision <n>] [--json]; <ref> is task:<id>, epic:<spec-id> or <id>";
+import { QUEUE_USAGE } from "../core/usage.ts";
 
 /** What the command needs of the project, asked for only when a subcommand does (`jig_require_init`). */
 export interface QueueEnv {
