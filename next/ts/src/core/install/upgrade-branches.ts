@@ -19,7 +19,7 @@ import { worktreeRoot } from "../housekeeping/worktree.ts";
 import { busySeconds } from "../checkout/record.ts";
 import { checkoutSession } from "../checkout/session.ts";
 import { OwnTree } from "../owntree/owntree.ts";
-import { busyHolder } from "../owntree/lock.ts";
+import { verifyRunningIn } from "../checkout/verifying.ts";
 import { paths } from "../os/paths.ts";
 import { stagingInUse } from "../staging/parked.ts";
 import { byteCompare } from "../storage/bytes.ts";
@@ -30,7 +30,6 @@ import { cloneRoot } from "../storage/revision.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
 import { readDir } from "../storage/status.ts";
-import { busyTtl } from "../verify/busy.ts";
 import { versionCore, versionNewer } from "../version.ts";
 
 const WHO = "upgrade --branches";
@@ -201,10 +200,6 @@ class Skip {
   }
 }
 
-function sameDir(a: string, b: string): boolean {
-  return (fsi.physicalDir(a) ?? a) === (fsi.physicalDir(b) ?? b);
-}
-
 /** Where a merge of the branch happens: a worktree (path), or Jig's own tree (undefined), or a refusal. */
 function placeFor(ctx: JigCtx, branch: string, t: Tree | undefined): string | undefined | Skip {
   if (t === undefined) return undefined;
@@ -235,8 +230,13 @@ function ownRecord(command: string): boolean {
 
 const IN_PROGRESS = ["MERGE_HEAD", "rebase-merge", "rebase-apply", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_LOG"];
 
+/** A worktree in which `jig verify` runs: a merge would change the files under it. */
+function verifySkip(ctx: JigCtx, wt: string): Skip | undefined {
+  return verifyRunningIn(ctx, wt) === undefined ? undefined : new Skip("busy", `\`jig verify\` is running in ${wt}; run again when it has finished`);
+}
+
 /** The checks of a worktree before anything is written there: dirty, in-progress, busy. */
-async function worktreeSkip(ctx: JigCtx, wt: string, verifyHolder: string | undefined): Promise<Skip | undefined> {
+async function worktreeSkip(ctx: JigCtx, wt: string): Promise<Skip | undefined> {
   const st = await git(ctx, wt, ["status", "--porcelain", "--untracked-files=no"]);
   if (st.code !== 0 || text(st.stdout).trim() !== "") {
     return new Skip("dirty", `there are uncommitted changes in ${wt}; commit them, then run again`);
@@ -263,11 +263,7 @@ async function worktreeSkip(ctx: JigCtx, wt: string, verifyHolder: string | unde
     if (ownRecord(recordValue(f, "command") ?? "")) continue;
     return new Skip("busy", `work is going on in ${wt} (${name}, ${age}s ago); run again when it has finished`);
   }
-  if (verifyHolder !== undefined) {
-    const checkout = verifyHolder.slice(verifyHolder.indexOf(" ") + 1);
-    if (sameDir(checkout, wt)) return new Skip("busy", `\`jig verify\` is running in ${wt}; run again when it has finished`);
-  }
-  return undefined;
+  return verifySkip(ctx, wt);
 }
 
 /** `git merge` of <base sha> into the branch checked out in <dir>; a failure is aborted and returned as a skip. */
@@ -316,8 +312,6 @@ export async function cmdUpgradeBranches(
   const entries: Entry[] = [];
   const open = (await openBranches(ctx)).filter((b) => top !== "" && b.version !== "" && versionNewer(versionCore(top), versionCore(b.version)));
   if (open.length > 0) {
-    const verifyTtl = busyTtl(cfg(ctx, ctx.keys, "verify.busy_ttl", "30m"));
-    const verifyHolder = verifyTtl > 0 ? busyHolder(paths.join(cloneRoot(ctx.root), ".ai", "runtime", "verify"), verifyTtl) : undefined;
     const err = (t: string): void => io.err(t);
     {
       const list = await worktrees(ctx);
@@ -325,7 +319,7 @@ export async function cmdUpgradeBranches(
         const t = treeOf(list, b.branch);
         let e: Entry;
         try {
-          e = await oneBranch(ctx, b, top, t, f, err, verifyHolder);
+          e = await oneBranch(ctx, b, top, t, f, err);
         } catch (x) {
           // One branch that could not be handled is a skip of its own: the branches merged before it stay reported.
           if (!(x instanceof JigError)) throw x;
@@ -367,7 +361,6 @@ async function oneBranch(
   t: Tree | undefined,
   f: BranchesFlags,
   err: (t: string) => void,
-  verifyHolder: string | undefined,
 ): Promise<Entry> {
   const entry = (worktree: string | null, action: Entry["action"], extra: { commit?: string; skip?: Skip; to?: string }): Entry => ({
     branch: b.branch,
@@ -397,7 +390,7 @@ async function oneBranch(
   const place = placeFor(ctx, b.branch, t);
   if (place instanceof Skip) return skip(wtOf, place, to);
   if (place !== undefined) {
-    const s = await worktreeSkip(ctx, place, verifyHolder);
+    const s = await worktreeSkip(ctx, place);
     if (s !== undefined) return skip(place, s, to);
   }
   const baseSha = await sha(ctx, bref);
@@ -407,7 +400,11 @@ async function oneBranch(
   }
   if (f.dryRun) return entry(place ?? null, "would-merge", { to });
   const msg = `Merge ${b.base} into ${b.branch}: Jig ${b.version} -> ${to}`;
-  if (place !== undefined) return merged(ctx, b, to, place, place, msg, baseSha, known);
+  if (place !== undefined) {
+    // Asked again: a run that skipped the queue may have begun here since the checks above.
+    const s = verifySkip(ctx, place);
+    return s !== undefined ? skip(place, s, to) : merged(ctx, b, to, place, place, msg, baseSha, known);
+  }
   // Jig's tree, under the clone's lock held for this one merge only, so that a hold stays inside the lock's ttl
   // (adr-20261104-a-write-goes-in-jigs-own-tree) however many branches the run goes through.
   const ot = new OwnTree(ctx, err);

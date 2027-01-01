@@ -41,7 +41,8 @@ import type { NetDeadline } from "../forge/net.ts";
 import { freshBaseRef } from "../git/fresh.ts";
 import { hashList } from "../git/hash.ts";
 import { bashTempDir, paths } from "../os/paths.ts";
-import { busyHolder } from "../owntree/lock.ts";
+import { verifyRunningIn } from "../checkout/verifying.ts";
+import type { Verifying } from "../checkout/verifying.ts";
 import { checkoutAgo } from "../checkout/taken.ts";
 import { checkoutOccupants } from "../checkout/occupants.ts";
 import { recordCheckout } from "../checkout/record.ts";
@@ -57,7 +58,6 @@ import { requireReleasedSource, sourceReleased, sourceTakenVersion, versionCore,
 
 // Kept here too for the modules that import them from the upgrade.
 export { versionCore, versionNewer } from "../version.ts";
-import { busyTtl } from "../verify/busy.ts";
 import { Profiles, cfgWords, validName } from "../verify/profiles.ts";
 import { adapterNamed } from "./adapters.ts";
 import { behindBranches } from "./upgrade-branches.ts";
@@ -933,15 +933,9 @@ export class Upgrade {
     );
   }
 
-  /** `_upgrade_verify_here`: a `jig verify` running in this very checkout, as `<age> <checkout>`. */
-  verifyHere(): string | undefined {
-    const ttl = busyTtl(cfg(this.ctx, this.ctx.keys, "verify.busy_ttl", "30m"));
-    if (ttl <= 0) return undefined;
-    const dir = `${cloneRoot(this.ctx.root)}/.ai/runtime/verify`;
-    const holder = busyHolder(dir, ttl);
-    if (holder === undefined) return undefined;
-    const checkout = holder.slice(holder.indexOf(" ") + 1);
-    return sameDir(checkout, this.ctx.root) ? holder : undefined;
+  /** `_upgrade_verify_here`: a `jig verify` running in this very checkout. */
+  verifyHere(): Verifying | undefined {
+    return verifyRunningIn(this.ctx, this.ctx.root);
   }
 
   /** `_upgrade_stop_reasons <source> <path>`: why a real run must not start here, one reason each. */
@@ -982,7 +976,7 @@ export class Upgrade {
     }
     if (where !== "tree") {
       const holder = this.verifyHere();
-      if (holder !== undefined) reasons.push(`\`jig verify\` is running in this checkout (for ${checkoutAgo(Number(holder.split(" ")[0]))}); run the upgrade when it has finished`);
+      if (holder !== undefined) reasons.push(`\`jig verify\` is running in this checkout (for ${checkoutAgo(holder.age)}); run the upgrade when it has finished`);
     }
     return reasons;
   }

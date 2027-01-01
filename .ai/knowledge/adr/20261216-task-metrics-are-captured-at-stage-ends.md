@@ -247,11 +247,14 @@ What is not read while it exists is gone. The owner recommended keeping an extra
   - **Where it is written.** `cli/run.ts`, once `runVerify` has returned and so once the run has given the clone back,
     calls `core/metrics/verify-runs.ts`, which writes one `event` row of kind `verify_run`: `task`, `result` (`pass` for exit
     0, `fail` for 1, `incomplete` for 3, else `other`), `code`, `seconds` (the run's wall time, the wait for the clone
-    included), `seconds_waiting` (the wait, told by `cmdVerify` through its optional `onClone`; `null` for a run that never
-    took the clone: a carried green run, an inert pass, a refusal before the checks), `checked` and `scope`. Since the task
+    included), `seconds_waiting` (the wait, told by `cmdVerify` through its optional `onClone`; `null` for a run that
+    started no checks: a carried green run, an inert pass, a refusal before the checks), `checked` and `scope`. Since the task
     `monitor` also `tests_passed` and `tests_failed`, told by `cmdVerify` through its optional `onTests`: the tests its test
     programs counted for Jig, `null` where none does. Since the task `monitor-steps-by-folder` also `first_failed` and
-    `first_failed_at`: the name of the first of them that failed, and when.
+    `first_failed_at`: the name of the first of them that failed, and when. Since 2027-01-01 also `test_files_only` (a
+    `--files` run that named only test files, told by `onNamed`) and `queue_skipped` (it did not wait for the clone's holder,
+    told by `onClone`'s second argument): both on every new run, whatever the settings; an event without them is older, and of
+    it neither is known (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass).
   - **Not the `verify_run` table.** That table holds keys only, and a migration from one worktree would move the clone's
     shared `jig.db` ahead of the builds the phase's other tasks run; the schema stays 1. `verifyOf` reads
     these events, and `jig monitor` through its own read-only query (adr-20261226-jig-monitor-reads-what-runs-now): a later

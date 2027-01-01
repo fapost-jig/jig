@@ -338,7 +338,8 @@ _verify_busy_acquire() {
   dir=$(jig_verify_busy_dir) || return 0
   [ -n "$dir" ] || return 0
 
-  # A run started by one that already holds this clone must not wait for itself.
+  # A run started by one that answers for this clone's record must not wait: one that holds it, which this would wait
+  # for for ever, or one that went beside its holder (verify.test_files_skip_wait).
   [ "${JIG_VERIFY_BUSY_HELD:-}" != "$dir" ] || return 0
   # A directory that cannot be made at all — a read-only clone root, a permission the agent does not have — is
   # not a reason to refuse to run.

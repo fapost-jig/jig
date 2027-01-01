@@ -5,6 +5,11 @@
 // directory is held too, always after the clone's. Nothing here fails `jig verify`: a record that cannot be taken is a missed
 // serialisation, and the run goes on.
 //
+// One kind of run goes beside a run of another checkout instead of waiting: one that names only test files, where the person turned
+// `verify.test_files_skip_wait` on. It takes no record of the clone and marks its step (core/runsteps.ts) instead; a run that takes
+// the record waits until no marked run is left in its own checkout. Each side writes its claim before it reads the other's, so two
+// runs in one folder cannot miss each other.
+//
 // The record is the one bash writes and reads (`checkout:`, `pid:`, `ttl:`, `since:` lines; `tests:` lines from
 // counts.ts and `by:` from tests/run.sh may follow; the exclusive create of `busy/run` is the claim,
 // adr-20261023-a-claim-is-an-exclusive-create), so a bash run and a TypeScript run queue on each other, and `jig upgrade` reads it. A
@@ -13,6 +18,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { ownPid, pidAlive, waitSeconds } from "../exec.ts";
+import { physicalDir } from "../storage/owntree.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { cfg } from "../storage/config.ts";
 import * as vfs from "../storage/verify-files.ts";
@@ -159,6 +165,48 @@ export function busyRelease(io: BusyIo, ctx: JigCtx, dir: string, own: boolean):
   vfs.removeEmptyDir(`${dir}/busy`);
 }
 
+/** How a run shows itself among the marked runs of its checkout (core/runsteps.ts). */
+export interface Marks {
+  /** Marks this run as one that did not wait, false where that cannot be written; undefined for a run that may not skip. */
+  readonly mark: (() => boolean) | undefined;
+  readonly unmark: () => void;
+  /** Whether a marked run of another process goes on in this checkout, believed for `ttl` seconds. */
+  readonly otherHere: (ttl: number) => boolean;
+}
+
+/** Whether the person's own settings let a run of test files alone skip the wait; only the word `true` does. */
+export function skipKeyOn(ctx: JigCtx): boolean {
+  return cfg(ctx, ctx.keys, "verify.test_files_skip_wait", "false") === "true";
+}
+
+/** Whether the holder's `checkout` is named and is another folder than this run's: only such a run may be gone beside. */
+function elsewhere(ctx: JigCtx, checkout: string): boolean {
+  return checkout !== "another checkout" && (physicalDir(checkout) ?? checkout) !== (physicalDir(ctx.root) ?? ctx.root);
+}
+
+/** Marks the run, then looks again: true when it still may go beside the holder; else the mark is taken back. */
+function skipBeside(io: BusyIo, ctx: JigCtx, dir: string, ttl: number, checkout: string, marks: Marks): boolean {
+  if (marks.mark === undefined || !elsewhere(ctx, checkout) || marks.otherHere(ttl) || !marks.mark()) return false;
+  const again = busyHolder(io, dir, ttl);
+  if (again !== undefined && elsewhere(ctx, again[1]) && !marks.otherHere(ttl)) return true;
+  marks.unmark();
+  return false;
+}
+
+/** With the clone's record taken, waits until no marked run is left in this checkout. */
+async function waitForMarks(io: BusyIo, ctx: JigCtx, out: BusyOut, dir: string, ttl: number, marks: Marks): Promise<void> {
+  let waited = 0;
+  while (marks.otherHere(ttl)) {
+    out.onWait?.(ctx.root);
+    if (waited === 0) out.info("verify: a run that skipped the queue still goes on in this checkout; waiting for it");
+    else if (waited % 60 === 0) out.info(`verify: still waiting (${ago(waited)})`);
+    await io.sleep(2);
+    waited += 2;
+    busyRefresh(io, dir);
+  }
+  if (waited > 0) out.say(`verify: waited ${ago(waited)} for the run in ${ctx.root}`);
+}
+
 /** Where a run's report line and its notes go: the report to stdout, the waiting to stderr. */
 export interface BusyOut {
   readonly say: (line: string) => void;
@@ -170,8 +218,9 @@ export interface BusyOut {
 /**
  * `_verify_busy_wait`: take the record in `dir`, waiting while a live run holds it. `label` is "" for the clone's own record and
  * the key for the environment's. True when the record is ours, false when it could not be taken and the run goes on without it.
+ * With `marks` that can be set, "skipped" when the run goes beside a holder of another checkout instead.
  */
-export async function busyWait(io: BusyIo, ctx: JigCtx, out: BusyOut, dir: string, ttl: number, label: string): Promise<boolean> {
+export async function busyWait(io: BusyIo, ctx: JigCtx, out: BusyOut, dir: string, ttl: number, label: string, marks?: Marks): Promise<boolean | "skipped"> {
   let waited = 0;
   let announced = false;
   let said = 0;
@@ -196,6 +245,10 @@ export async function busyWait(io: BusyIo, ctx: JigCtx, out: BusyOut, dir: strin
     }
     futile = 0;
     checkout = holder[1];
+    if (marks !== undefined && skipBeside(io, ctx, dir, ttl, checkout, marks)) {
+      out.say(`verify: only test files are named, so this run does not wait for the one in ${checkout} (verify.test_files_skip_wait)`);
+      return "skipped";
+    }
     out.onWait?.(checkout);
     if (!announced) {
       announced = true;
@@ -220,6 +273,8 @@ export interface Held {
   env: string;
   /** Stops refreshing the records held; set while a refresh runs. */
   keep?: (() => void) | undefined;
+  /** The run went beside the one that holds the clone. */
+  skipped?: boolean | undefined;
 }
 
 /**
@@ -228,8 +283,8 @@ export interface Held {
  * now this run's; the variables it returns are what every process this run starts inherits, so a run nested in it does not wait
  * for itself. What is held is refreshed from here on, until `held.keep` is called (the run's release).
  */
-export async function busyAcquire(io: BusyIo, ctx: JigCtx, out: BusyOut, key: string, held: Held): Promise<Record<string, string>> {
-  const exported = await acquire(io, ctx, out, key, held);
+export async function busyAcquire(io: BusyIo, ctx: JigCtx, out: BusyOut, key: string, held: Held, marks?: Marks): Promise<Record<string, string>> {
+  const exported = await acquire(io, ctx, out, key, held, marks);
   if (held.keep === undefined && (held.clone !== "" || held.env !== "")) {
     const ttl = busyTtl(cfg(ctx, ctx.keys, "verify.busy_ttl", "30m"));
     held.keep = io.every(keepInterval(ttl), () => {
@@ -240,7 +295,7 @@ export async function busyAcquire(io: BusyIo, ctx: JigCtx, out: BusyOut, key: st
   return exported;
 }
 
-async function acquire(io: BusyIo, ctx: JigCtx, out: BusyOut, key: string, held: Held): Promise<Record<string, string>> {
+async function acquire(io: BusyIo, ctx: JigCtx, out: BusyOut, key: string, held: Held, marks: Marks | undefined): Promise<Record<string, string>> {
   const exported: Record<string, string> = {};
   if ((ctx.env["CI"] ?? "") !== "") return exported;
   const ttl = busyTtl(cfg(ctx, ctx.keys, "verify.busy_ttl", "30m"));
@@ -248,9 +303,16 @@ async function acquire(io: BusyIo, ctx: JigCtx, out: BusyOut, key: string, held:
   const dir = `${cloneRoot(ctx.root)}/.ai/runtime/verify`;
   if (ctx.env["JIG_VERIFY_BUSY_HELD"] !== dir) {
     if (vfs.makeDirs(dir)) {
-      if (await busyWait(io, ctx, out, dir, ttl, "")) {
+      const got = await busyWait(io, ctx, out, dir, ttl, "", marks);
+      if (got === "skipped") {
+        // The run above answers for the clone's record, as far as what this one starts is concerned.
+        held.skipped = true;
+        exported["JIG_VERIFY_BUSY_HELD"] = dir;
+      } else if (got) {
         held.clone = dir;
         exported["JIG_VERIFY_BUSY_HELD"] = dir;
+        // Before the container's record, which the marked run may be waiting for; refreshed here, as `held.keep` is not yet.
+        if (marks !== undefined) await waitForMarks(io, ctx, out, dir, ttl, marks);
       }
     }
   }
@@ -259,7 +321,7 @@ async function acquire(io: BusyIo, ctx: JigCtx, out: BusyOut, key: string, held:
   if (edir === undefined) return exported;
   if (ctx.env["JIG_VERIFY_ENV_HELD"] === edir) return exported;
   if (!vfs.makeDirs(edir)) return exported;
-  if (await busyWait(io, ctx, out, edir, ttl, key)) {
+  if ((await busyWait(io, ctx, out, edir, ttl, key)) === true) {
     held.env = edir;
     exported["JIG_VERIFY_ENV_HELD"] = edir;
   }

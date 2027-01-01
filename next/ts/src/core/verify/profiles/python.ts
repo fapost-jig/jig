@@ -10,6 +10,7 @@
 import * as vfs from "../../storage/verify-files.ts";
 import { ProfileRun } from "../profile-lib.ts";
 import type { ProfileModule } from "../profile-run.ts";
+import { pythonTestFile } from "../test-files.ts";
 
 // Files whose change can alter the result of any test.
 const ALL_GLOBS = "pyproject.toml requirements*.txt setup.py setup.cfg Pipfile Pipfile.lock poetry.lock uv.lock tox.ini pytest.ini conftest.py */conftest.py";
@@ -69,12 +70,6 @@ export const python: ProfileModule = async (input, host) => {
     return "";
   };
 
-  // `_py_is_test <path>`: a pytest test file by pytest's default naming.
-  const isTest = (f: string): boolean => {
-    const base = f.slice(f.lastIndexOf("/") + 1);
-    return (base.startsWith("test_") && base.endsWith(".py")) || base.endsWith("_test.py");
-  };
-
   // The project's files (`jp_files`), read once where the mapping needs them.
   let files: string[] = [];
 
@@ -94,7 +89,7 @@ export const python: ProfileModule = async (input, host) => {
     if (p.pathMatches(f, BUILD_ALL_GLOBS)) return ["ALL"];
     if (!p.pathMatches(f, FRONTEND_NOT_GLOBS) && p.pathMatches(f, FRONTEND_GLOBS)) return [];
     if (!f.endsWith(".py")) return ["ALL"];
-    if (isTest(f)) return [f];
+    if (pythonTestFile(f)) return [f];
     const file = f.slice(f.lastIndexOf("/") + 1);
     const hits = testsNamed(file.slice(0, file.length - ".py".length));
     return hits.length > 0 ? hits : ["ALL"];

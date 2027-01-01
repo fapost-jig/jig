@@ -9,6 +9,7 @@ import type { Step } from "../src/core/monitor/follow.ts";
 import { VerifyRuns, testRuns } from "../src/core/monitor/runs.ts";
 import type { Check, Present, VerifyRun } from "../src/core/monitor/runs.ts";
 import type { TestRuns } from "../src/core/monitor/snapshot.ts";
+import { recordLines } from "../src/core/metrics/store.ts";
 import { tmpDir } from "./helpers.ts";
 import { coreCtx } from "./kit.ts";
 import type { TestCtx } from "./kit.ts";
@@ -148,6 +149,19 @@ test("a check that was seen to run and left no record is one that was stopped, o
   // The command was cut off, and the check went on without it.
   runs.saw("x", "T-1", ms(110), ms(720));
   assert.deepEqual([stopped(725).length, stopped(731).length], [0, 1]);
+});
+
+test("another task's short run that went beside a check does not hide that the check was stopped", (t) => {
+  const ctx = coreCtx(tmpDir(t));
+  const runs = new VerifyRuns(ctx);
+  const ran = (task: string): void => {
+    recordLines(ctx, [{ kind: "verify_run", fields: { at: `${new Date(ms(200)).toISOString().slice(0, 19)}Z`, task, result: "pass", code: 0, seconds: 30, seconds_waiting: 0, checked: true, scope: "files" } }]);
+  };
+  runs.saw("x", "T-1", ms(110), ms(690), true);
+  ran("T-2");
+  assert.deepEqual(runs.stopped("T-1", ms(720), [], new Map()).map((r) => r.run), ["not finished"]);
+  ran("T-1");
+  assert.deepEqual(runs.stopped("T-1", ms(720), [], new Map()), [], "its own record tells of it");
 });
 
 test("a later check in a process of the same id is another one", (t) => {

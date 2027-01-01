@@ -14,7 +14,7 @@ paths:
   - next/ts/src/core/runsteps.ts
   - next/ts/src/core/os/machine.ts
 summary: "Why jig monitor is a foreground screen that only reads: whose transcript is the agent's, why notices are no state, how test programs count for the running jig verify, what stays off the screen and what it cannot know; measured 0.7 % of one core."
-reviewed_at: 2026-12-26
+reviewed_at: 2027-01-01
 ---
 # `jig monitor` reads what runs now from the records that are already there, and keeps none of its own
 
@@ -184,3 +184,11 @@ adr-20261216-task-metrics-are-captured-at-stage-ends already reads Claude Code's
 > - **Words are tried on somebody who has not seen the screen.** Two reviews checked that the screen is true and found none of the places where true words are misread:
 >   `run 33` beside `162 passed`, `before it` after a time. A reader with the pictures alone found twenty.
 > - The runtime writes the summary of a compacted conversation with an old time; it is no step and begins no turn.
+
+## Amendment 2027-01-01: the step record has a second reader
+
+A `jig verify` that went beside the clone's holder (adr-20260925-one-test-run-per-clone-and-a-dead-run-is-not-a-pass, amendment
+of this day) marks its step record `skips: clone`. Other commands read that mark, and believe it for `verify.busy_ttl`, not for a
+minute. Two things above no longer hold for such a run: an error in writing its mark changes what the command does, which then
+waits; and a later step that cannot be written leaves the marked file in place. A check that was seen to run and then stopped is
+matched with a recorded run of its own task only, since a run of another task may now have gone beside it.

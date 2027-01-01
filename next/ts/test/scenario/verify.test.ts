@@ -51,6 +51,10 @@ test("a green run is recorded with the scope its argument gave it, and the run t
   // The first run took the clone, so its wait is a number; the carried one never did, so it has none.
   assert.deepEqual(seen, [["pass", "full", true, "number"], ["pass", "full", false, null]]);
   assert.deepEqual(got.map((e) => [e.data["tests_passed"], e.data["tests_failed"]]), [[2, 1], [null, null]]);
+  // What the command line hands the record of a run: a `--files` run that names a test file says so.
+  writeFile(dir, "a.test.ts", "");
+  await verify(dir, "--files", "a.test.ts");
+  assert.deepEqual(events(dir).map((e) => [e.data["test_files_only"], e.data["queue_skipped"]]), [[false, false], [false, false], [true, false]]);
 });
 
 test("a red run keeps its exit code, a refused argument is no run, and a store that cannot be written changes nothing seen", async (t) => {

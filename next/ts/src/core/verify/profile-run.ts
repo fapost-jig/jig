@@ -99,7 +99,7 @@ export interface CompatRun {
   readonly runExec: string;
   /** The run's token (`JIG_VERIFY_RUN_TOKEN`), beside the prefix and nowhere else. */
   readonly token: string;
-  /** What every process the run starts inherits: the records it holds (`JIG_VERIFY_BUSY_HELD`, `JIG_VERIFY_ENV_HELD`) and where it counts tests (`JIG_VERIFY_COUNTS`). */
+  /** What every process the run starts inherits: the records it answers for, held by it or, for the clone's, gone beside (`JIG_VERIFY_BUSY_HELD`, `JIG_VERIFY_ENV_HELD`) and where it counts tests (`JIG_VERIFY_COUNTS`). */
   readonly inherited: Readonly<Record<string, string>>;
   /** A narrowed run's output, handed over as it is written. */
   readonly onOutput?: ((text: string) => void) | undefined;

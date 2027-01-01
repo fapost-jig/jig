@@ -46,7 +46,7 @@ const ANSWERS: ReadonlyArray<{ readonly keys: readonly string[]; readonly takes:
     says: "not a duration (e.g. 7d, 12h, 30m, 90s)",
   },
   {
-    keys: ["housekeeping.fetch", "git.delete_merged_branches", "autopilot.unattended", "notify.autopilot", "notify.interactive"],
+    keys: ["housekeeping.fetch", "git.delete_merged_branches", "autopilot.unattended", "notify.autopilot", "notify.interactive", "verify.test_files_skip_wait"],
     takes: ["true", "false"],
     says: "not true or false",
   },

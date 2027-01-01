@@ -166,7 +166,7 @@
   passed or is missing, is read as absent and never removed by a reader
   (adr-20261114-a-persons-pull-request-action-does-not-read-agent-git). The step a running `jig verify`
   or `jig task ship` is at is `<clone root>/.ai/runtime/steps/<pid>`: the command removes its own file
-  when it ends or cannot write its next step, and the next one of them removes, by `rm -f` of that one name, the file of a dead
+  when it ends or cannot write its next step (a run marked as one that skipped the queue keeps the file then), and the next one of them removes, by `rm -f` of that one name, the file of a dead
   process that nobody touched for ten minutes and a dead process's half-written `.tmp.<pid>`; a reader
   removes nothing (adr-20261226-jig-monitor-reads-what-runs-now). A write in Jig's own tree holds
   its lock the same way, under `.ai/runtime/writes/lock/`, or `<git-common-dir>/jig/writes/lock/`

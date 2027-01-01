@@ -10,6 +10,7 @@ import * as vfs from "../../storage/verify-files.ts";
 import { sortBytes } from "../../storage/bytes.ts";
 import { ProfileRun } from "../profile-lib.ts";
 import type { ProfileModule } from "../profile-run.ts";
+import { shellTestFile } from "../test-files.ts";
 
 const LINT_LABEL = "lint (shellcheck)";
 const TESTS_LABEL = "tests (tests/run.sh)";
@@ -324,7 +325,7 @@ export const shell: ProfileModule = async (input, host) => {
     // The harness itself: any change to it can affect every test.
     if (f === "tests/run.sh" || f.startsWith("tests/lib/")) return ["ALL"];
     // A test file tests its own command.
-    if (f.startsWith("tests/") && f.endsWith(".t.sh") && f.length >= "tests/.t.sh".length) {
+    if (shellTestFile(f)) {
       return [`${f.slice("tests/".length, f.length - ".t.sh".length)}::`];
     }
     // A script maps to the test file named after it, when there is one.

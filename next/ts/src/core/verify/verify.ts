@@ -17,11 +17,12 @@ import { allDropped, coveredWords, covers, handedMaps, overrideLines, profileMap
 import { mapApply, mapCheck } from "./map.ts";
 import { runProfileOf } from "./profile-run.ts";
 import type { CompatRun, ProfileInput } from "./profile-run.ts";
+import { onlyTestFiles } from "./test-files.ts";
 import { Profiles, hasModule, validName } from "./profiles.ts";
 import type { Edge, MergedRow } from "./profiles.ts";
-import { beginStep } from "../runsteps.ts";
+import { beginStep, stepMarks } from "../runsteps.ts";
 import type { RunStep } from "../runsteps.ts";
-import { busyAcquire, busyRelease, realBusyIo } from "./busy.ts";
+import { busyAcquire, busyRelease, realBusyIo, skipKeyOn } from "./busy.ts";
 import { COUNTS_ENV, startCounts } from "./counts.ts";
 import type { BusyIo, Held } from "./busy.ts";
 import type { Counting, Counts } from "./counts.ts";
@@ -52,8 +53,11 @@ export interface VerifyRun {
   readonly busyIo?: BusyIo | undefined;
   /** What `jig upgrade` would still place (the staleness gate); the real dry run when absent. */
   readonly pending?: (() => Promise<Pending>) | undefined;
-  /** Told once the clone is taken, with how many seconds the wait for it was; never told for a plan, a carried run, an inert pass or a refusal. */
-  readonly onClone?: ((waitedSeconds: number) => void) | undefined;
+  /** Told once the run may start its checks, with how many seconds that took and whether it went beside the run that holds the clone instead of
+   *  taking it; never told for a plan, a carried run, an inert pass or a refusal. */
+  readonly onClone?: ((waitedSeconds: number, skipped: boolean) => void) | undefined;
+  /** Told of a `--files` run whether it names only test files. */
+  readonly onNamed?: ((testFilesOnly: boolean) => void) | undefined;
   /** Told at the end of a run whose test programs count for Jig (counts.ts), with the totals; never told for any other. */
   readonly onTests?: ((tests: Counts) => void) | undefined;
 }
@@ -218,12 +222,17 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
   // --files names the files itself: a full set is never started under it, so profiles are always told the project's CI runs it.
   let profileFullRun = fullRun;
   let named: string[] = [];
+  let testFilesOnly = false;
   if (filesGiven) {
     if (full) throw die("verify: --files cannot be combined with --full");
     if (scope) throw die("verify: --files cannot be combined with --changed");
     if (base !== "") throw die("verify: --files cannot be combined with --base");
     const raw = filesStdin ? stripNewlines(await r.stdin()) : stripNewlines(filesArg.replaceAll(",", "\n"));
     named = namedFiles(ctx, raw);
+    // Told before any refusal below, so that the record of a refused run does not say it named other files.
+    const maps = profilesWords.flatMap((n) => profileMaps(p, ctx.root, installed, n, stackEdges)).map((m) => vfs.readText(`${ctx.root}/${m}`) ?? "");
+    testFilesOnly = onlyTestFiles(ctx.root, named, maps);
+    r.onNamed?.(testFilesOnly);
     scope = true;
     explicit = true;
     profileFullRun = "ci";
@@ -408,9 +417,10 @@ export async function cmdVerify(r: VerifyRun): Promise<number> {
       };
       const asked = ctx.clock.epoch();
       step = beginStep(ctx, "jig verify", "", busyIo);
-      inherited = await busyAcquire(busyIo, ctx, { say, info, onWait: (checkout) => step?.step("", checkout) }, sharedKey(env.exec), held);
+      const marks = stepMarks(ctx, step, testFilesOnly && skipKeyOn(ctx), busyIo);
+      inherited = await busyAcquire(busyIo, ctx, { say, info, onWait: (checkout) => step?.step("", checkout) }, sharedKey(env.exec), held, marks);
       step.step("");
-      r.onClone?.(ctx.clock.epoch() - asked);
+      r.onClone?.(ctx.clock.epoch() - asked, held.skipped === true);
       // The test programs that count for Jig are told where; the clone's record then says how far the run is.
       counting = startCounts(busyIo, held.clone);
       if (counting !== undefined) inherited = { ...inherited, [COUNTS_ENV]: counting.file };

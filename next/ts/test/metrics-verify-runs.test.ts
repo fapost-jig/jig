@@ -158,6 +158,14 @@ test("recordVerifyRun: the duration is the wall time of the run and the waiting 
   assert.deepEqual(verifyOf(coreCtx(dir)).get("T-1"), { runs: 3, red: 1, incomplete: 1, seconds: 40, seconds_waiting: 7 });
 });
 
+test("every run says whether it named only test files and whether it skipped the queue, false where it was told nothing", async (t) => {
+  const dir = project(t);
+  await record(dir);
+  await recordVerifyRun(coreCtx(dir), { args: ["--files", "a.test.ts"], code: 0, from: 0, to: 0, waited: 0, testFilesOnly: true, skipped: false });
+  await recordVerifyRun(coreCtx(dir), { args: ["--files", "a.test.ts"], code: 0, from: 0, to: 0, waited: 0, testFilesOnly: true, skipped: true });
+  assert.deepEqual(events(dir).map((e) => [e.data["test_files_only"], e.data["queue_skipped"]]), [[false, false], [true, false], [true, true]]);
+});
+
 // --- the report ----------------------------------------------------------------------------------------------------------------
 
 interface Data {

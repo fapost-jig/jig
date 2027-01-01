@@ -14,6 +14,7 @@
 import * as vfs from "../../storage/verify-files.ts";
 import { ProfileRun } from "../profile-lib.ts";
 import type { ProfileModule } from "../profile-run.ts";
+import { phpTestFile } from "../test-files.ts";
 
 const WHERE = "not found in vendor/bin";
 
@@ -49,9 +50,6 @@ export const php: ProfileModule = async (input, host) => {
     return "";
   };
 
-  // `_php_is_test <path>`: a PHPUnit/Pest test file by the stack's own naming convention.
-  const isTest = (f: string): boolean => (f.slice(f.lastIndexOf("/") + 1)).endsWith("Test.php");
-
   // `jp_files`, read once: `_php_tests_named` asks it for every changed module, and only a narrowed run's selection does.
   const projectFiles = p.scoped() ? await p.files() : [];
 
@@ -68,7 +66,7 @@ export const php: ProfileModule = async (input, host) => {
     if (p.pathMatches(f, BUILD_ALL_GLOBS)) return ["ALL"];
     if (!p.pathMatches(f, FRONTEND_NOT_GLOBS) && p.pathMatches(f, FRONTEND_GLOBS)) return [];
     if (!f.endsWith(".php")) return ["ALL"];
-    if (isTest(f)) return [f];
+    if (phpTestFile(f)) return [f];
     let stem = f.slice(f.lastIndexOf("/") + 1);
     stem = stem.slice(0, stem.length - ".php".length);
     const hits = testsNamed(stem);
