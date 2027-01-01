@@ -15,7 +15,7 @@ test("a round is not merged by the agent when the epic branches cannot be fetche
   shipped(dir, { notes: false });
   rewriteState(dir, (x) => x.replace(/^(created_at:)/m, "branch_adopted: 2026-12-26T00:00:00Z\n$1"));
   // The base can be fetched, the epics cannot: a ref named `epic` leaves no room for `epic/x`.
-  git(dir, "push", "-q", `${dir}/origin.git`, "main:epic/x");
+  git(`${dir}/origin.git`, "branch", "-q", "epic/x", "main");
   git(dir, "update-ref", "refs/remotes/origin/epic", "HEAD");
   const r = await mergePr(t, dir);
   has(r.refused, "forge-unavailable: ");
