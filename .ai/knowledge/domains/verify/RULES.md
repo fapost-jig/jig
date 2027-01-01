@@ -13,7 +13,7 @@ paths:
   - tests/run.sh
   - scripts/lib/profile.sh
   - "next/ts/src/core/verify/**"
-reviewed_at: 2026-12-26
+reviewed_at: 2027-01-01
 ---
 # Verify rules
 
@@ -234,7 +234,8 @@ the global `RULES.md` (ADR-0013). What follows binds changes inside this domain.
   `JIG_VERIFY_MAPPED_ALL` before the suite starts, and `tests/run.sh` clears them for every test.
 - **A shipped profile knows its stack, never a project.** A files-to-checks rule true for
   one project's layout belongs in that project's `.ai/verify/<profile>.map`. The map is
-  parsed in `cmdVerify` alone; a profile reads decisions, never the map file.
+  parsed by `mapApply` (`core/verify/map.ts`), for `jig verify` and for this repository's `next/ts/tools/affected-tests.ts`;
+  CI's `ci-scope.sh` has a reader of its own. A profile reads decisions, never the map file.
 - **A check stands down only for a profile that will run it, and the profile below never
   names the one above.** The covering profile declares `covers: [<profile>:<check>]`; the
   covered one names its check by role in `checks` and calls `ProfileRun.covered`, and nothing in it

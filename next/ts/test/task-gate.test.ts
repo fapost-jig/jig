@@ -524,7 +524,7 @@ test("an answer inside an unattended run is refused with the run's codes", async
   await ok(dir, ["task", "autopilot", "T-1", "start"]);
   let r = await json(dir, ["gate", "T-1", "answered", "--answer", "x"]);
   assert.equal(r.errCode, "autopilot-running");
-  assert.match(r.errMessage ?? "", /nobody answers at its gate/);
+  assert.match(r.errMessage ?? "", /nobody answers at its gate: a fresh reader decides on the design/);
   await ok(dir, ["task", "autopilot", "T-1", "stop", "--reason", "q"]);
   r = await json(dir, ["gate", "T-1", "answered", "--answer", "x"]);
   assert.equal(r.errCode, "autopilot-stopped");

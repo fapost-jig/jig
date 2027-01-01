@@ -398,9 +398,10 @@ the agent runs one of those new or changed tests alone (`jig verify --files <tes
 the same test, unedited, passes after the task's code changed, Jig records the test as seen failing first.
 Editing the test until it passes proves nothing, and neither does a run that names two such tests at once.
 
-When a change adds a new state (an order that now waits, a test mode, a flag), the agent first lists
+When a change adds a new state (an order that now waits, a test mode, a flag), a new way into or out of
+an existing one, or a second meaning for a field other code already reads, the agent first lists
 every place in the code that writes or reads it and what each does to it, plus what happens on a failure
-midway, a retry, a cancel, a second run and a setting changed while it runs. That list sits beside the
+midway, a retry, a cancel, a second run and a setting changed while it runs. That list, the transition table, sits beside the
 `What can break` table, its risky rows move into that table, and the plan check (the design check, for a
 T3/T4 design) and the review check the list against the code.
 

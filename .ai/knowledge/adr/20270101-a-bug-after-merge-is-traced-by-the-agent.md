@@ -11,6 +11,7 @@ paths:
   - skills/jig-analyze/SKILL.md
   - skills/jig-implement/SKILL.md
 summary: Why the agent fixing a bug in merged code traces its commit and task itself and records a P2 after-merge finding, and why Jig computes no link from git blame.
+reviewed_at: 2027-01-01
 ---
 # A bug found after a merge is traced by the agent that fixes it, and recorded as a P2 finding
 
@@ -22,8 +23,8 @@ the lines the fix changed or removed (tests, documents and comments left out), a
 that owns most of them; the true source was looked up apart, with `git log -S` and the commit text. Blame
 named the right task in 11, the wrong one in 16, and none in 4. It blamed moved or neighbouring lines, a
 line a later change had made wrong, and, in 5 of the 16, the task that ported bash code to TypeScript. No
-simple rule over its answer separated right from wrong. What did was asking whether this commit brought
-in this mistake, which is a judgement, so the agent's work and not a script's (ADR-0001).
+simple rule over its answer separated right from wrong. Only asking whether this commit brought in this
+mistake separated them, which is a judgement, so the agent's work and not a script's (ADR-0001).
 
 The fixes were picked by hand and one reader judged the true source. Client projects and histories with
 squash merges or the staging flow were not tested.

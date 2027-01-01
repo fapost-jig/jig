@@ -59,7 +59,7 @@ export async function gateCheck(ctx: JigCtx, id: string, by: string, decision = 
         code: "autopilot-running",
         message:
           decision === "answered"
-            ? `task gate: ${id}'s run is unattended, so nobody answers at its gate: the agent approves its own design with the recommendations: jig task gate ${id} approved --by agent`
+            ? `task gate: ${id}'s run is unattended, so nobody answers at its gate: a fresh reader decides on the design, and the agent records its approval: jig task gate ${id} approved --by agent`
             : `task gate: ${id}'s run is unattended, so this approval is the agent's: jig task gate ${id} approved --by agent`,
       };
     }

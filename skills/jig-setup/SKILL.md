@@ -87,11 +87,11 @@ their own file is answered by `config unset` too — say that the key then answe
    — Jig upgrades, specs, epics, releases, promotion — still follows question 1.
 5. **Asking** (`autopilot.unattended`). Before asking, explain: on autopilot the agent stops to
    ask at a design approval, an unmade decision, a destructive step or a problem it could not
-   fix; with `true` it asks nothing — it approves its own design, picks the most reversible
-   option, never destroys anything, opens a draft when fixing fails, and writes every such
-   choice into the pull request. Recommend `false` for a developer who can answer those
-   questions, `true` only for someone who cannot and would rather have the change delivered.
-   Set `true` only on an explicit yes.
+   fix; with `true` it asks nothing — a fresh agent, not the design's author, decides on a
+   design, and the run picks the most reversible option, never destroys anything, opens a draft
+   when fixing fails, and writes every such choice into the pull request. Recommend `false` for a
+   developer who can answer those questions, `true` only for someone who cannot and would rather
+   have the change delivered. Set `true` only on an explicit yes.
 6. **Releases** (`release.merge`) — only with `true` to question 5 and `merge` at either level.
    Before asking, explain: a release is the pull request that raises the project's version — the
    release notes made last, or a release epic's final pull request; with `agent` (default) the run

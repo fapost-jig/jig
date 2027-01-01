@@ -10,8 +10,9 @@ paths:
   - skills/jig-autopilot/references/phase-run.md
   - docs/autopilot.mdx
   - docs/concepts.mdx
+  - next/ts/src/core/task/gate.ts
 summary: A fresh reader decides the unattended T3/T4 design gate; the author records its verdict and stops on return or missing evidence.
-reviewed_at: 2026-12-30
+reviewed_at: 2027-01-01
 ---
 # A fresh reader decides the design gate in an unattended run
 

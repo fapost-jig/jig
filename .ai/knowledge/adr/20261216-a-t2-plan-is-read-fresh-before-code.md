@@ -18,7 +18,7 @@ paths:
   - docs/configuration.mdx
   - schemas/config.md
 summary: Why a T2 plan at full depth, and a T3/T4 design before its gate, is read once by a fresh jig-reviewer (the plan on the delegate-implement model, the design on delegate-review) with no stage, stop, repair or checked record; why its findings stay out of the ledger; why not the T2 plan at lean or T0/T1; and the hypothesis the T2 check is judged by.
-reviewed_at: 2026-12-31
+reviewed_at: 2027-01-01
 ---
 # ADR: A T2 plan is read in a fresh context before code is written
 
@@ -146,3 +146,12 @@ still four questions, and no line count. Plans read from this day on are read wi
 above counts them apart or says so. Measured on 60 reviewed tasks of this repository: a P0 or P1 is likelier in a bigger
 change well before 1000 lines (4 of 16 tasks under 100 lines, 16 of 24 from 300 to 1000), with no step at any number. That
 splitting lowers the count is not shown.
+
+## Amendment (2027-01-01): what the amendment of 2026-12-23 left out
+
+- It amends adr-20261005-jig-names-the-roles-not-the-models and adr-20261208-a-reviewer-starts-as-jigs-reader-agent, each in
+  an amendment of the same date.
+- The T2 check did change that day: its question 2 gained the check of a plan's transition table (task
+  `state-transition-inventory`), failure midway, retry, cancel, second run and setting change included, so the plans read
+  from then on had it. Question 5 adds, for a design, the external actions and recorded states the document does not
+  answer for.

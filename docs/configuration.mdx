@@ -305,7 +305,7 @@ Some settings are a matter of personal taste rather than project policy. Put the
   Jig passes the model name to Codex without checking a model list. With no value, the current
   session writes the code itself and a review goes to a subagent on the session's model. If a chosen Codex subagent cannot start, the stage stops
   with the reason (a read of a plan or design that cannot start is only noted in that document, and the
-  task goes on); it is not silently completed by the current session. The reviewer starts
+  task goes on; only in a run without stops does a design nobody could read stop the run); it is not silently completed by the current session. The reviewer starts
   with a fresh context. Local only. See [Autopilot: helpers on another model](/autopilot#helpers-on-another-model).
 - `executor.implement_runtime`, `executor.review_runtime` — choose `claude` or `codex` for
   implementation or any review. An empty setting keeps the current session; choosing its
