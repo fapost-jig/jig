@@ -829,7 +829,8 @@ async function warnUnreadRules(ctx: JigCtx, id: string, stage: string, err: (t: 
   try {
     const dir = await reviewDir(ctx, id);
     if (dir === undefined) return;
-    const text = await unreadRulesText(ctx, id, stage, dir, err);
+    // Writing the receipt has already said what the round is measured from.
+    const text = await unreadRulesText(ctx, id, stage, dir, err, () => undefined);
     if (text !== "") err(`jig: warning: task receipt: ${text}`);
   } catch (e) {
     err(`jig: warning: task receipt: the rule documents with no review acknowledgement could not be listed: ${e instanceof Error ? e.message : String(e)}\n`);

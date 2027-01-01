@@ -235,3 +235,8 @@ each carries an amendment of 2026-11-17 pointing here.
 >   itself changed. A later run of Jig on one side only is therefore told as a diverged branch, with
 >   the commands that join it. Where each side's commit of Jig's holds a file otherwise, the refusal
 >   says which side the commit is on and names no command.
+
+> **Amendment (2027-01-01, task JIG-62-edge-deferred-findings).** Tips that merged each other can have several
+> merge bases. A file is then the tip's own change only when it differs from every one of them: a file held as
+> one base has it came in by a merge. The list of what a merge leaves out still counts a difference from any base:
+> it only informs.

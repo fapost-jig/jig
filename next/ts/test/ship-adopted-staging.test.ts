@@ -1,5 +1,5 @@
 // A round whose pull request goes into the staging branch is never merged by a ship, whatever the level: the staging branch is
-// landed by the human, past `git.staging_review` (task review-round-on-open-pr; layer 2). One into main: ship-adopted-merge.test.ts.
+// landed by the human, past `git.staging_review` (task review-round-on-open-pr; layer 2). One into main: ship-adopted-promotion.test.ts.
 
 import assert from "node:assert/strict";
 import { test } from "node:test";

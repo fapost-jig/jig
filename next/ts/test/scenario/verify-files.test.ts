@@ -58,6 +58,12 @@ test("a folder in a spaced list and a spaced acknowledge are refused, and nothin
   const below = await run(path.join(dir, "src"), "context", "--no-task", "--files", "x.txt", "y.txt");
   assert.equal(below.code, 1, below.out);
   assert.match(below.err, /x\.txt is relative to the current directory/);
+  // One word and a comma list are no different: a pattern may match one file.
+  for (const words of [["context", "--no-task", "--files", "x.txt"], ["verify", "--files", "x.txt,y.txt"]]) {
+    const one = await run(path.join(dir, "src"), ...words);
+    assert.equal(one.code, 1, one.out);
+    assert.match(one.err, /x\.txt is relative to the current directory: --files takes paths from the repository's root/);
+  }
   // A refusal names the whole command.
   const changes = await run(dir, "task", "changes", "T-1", "--base", "main", "--files", "test/a.test.txt", "src");
   assert.equal(changes.code, 1, changes.out);

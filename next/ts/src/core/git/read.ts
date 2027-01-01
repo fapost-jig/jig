@@ -85,11 +85,19 @@ export async function touchedFiles(ctx: GitCtx, base: string, floor?: string): P
   return sortBytes([...new Set(out.filter((l) => l !== ""))]);
 }
 
-/** The words that are no path of git's index under `root` either; each is asked literally, no pattern. */
-export async function notInIndex(ctx: Ctx, root: string, words: readonly string[]): Promise<string[]> {
-  const out: string[] = [];
-  for (const word of words) {
-    if ((await git(ctx, root, ["ls-files", "--error-unmatch", "--", `:(literal)${word}`])).code !== 0) out.push(word);
+/** The files a git listing with `-z` names, and every folder above one; `undefined` when git did not answer. */
+async function listedPaths(ctx: Ctx, root: string, args: readonly string[]): Promise<Set<string> | undefined> {
+  const r = await git(ctx, root, args);
+  if (r.code !== 0) return undefined;
+  const out = new Set<string>();
+  for (const file of text(r.stdout).split("\0")) {
+    for (let path = file; path !== "" && !out.has(path); path = path.slice(0, Math.max(path.lastIndexOf("/"), 0))) out.add(path);
   }
   return out;
 }
+
+/** The paths of the index under `root`, asked once for all: a word list as arguments would not fit a Windows command line. */
+export const indexPaths = (ctx: Ctx, root: string): Promise<Set<string> | undefined> => listedPaths(ctx, root, ["ls-files", "-z"]);
+
+/** The paths of HEAD under `root`: none in a repository with no commit. */
+export const headPaths = (ctx: Ctx, root: string): Promise<Set<string> | undefined> => listedPaths(ctx, root, ["ls-tree", "-r", "-z", "--name-only", "HEAD"]);

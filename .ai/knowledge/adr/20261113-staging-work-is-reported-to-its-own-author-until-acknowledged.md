@@ -8,7 +8,7 @@ domains:
   - housekeeping
 paths: []
 summary: Why the staging drift report counts only the person's own commits (author email or name against the clone's git author) and stops naming them once jig staging ack records them by patch-id in .ai/runtime/staging-acked; the staging-unowned item carries commits, list and ack.
-reviewed_at: 2026-12-31
+reviewed_at: 2027-01-01
 ---
 # Staging work no task holds is reported to its own author until acknowledged
 
@@ -85,3 +85,7 @@ known once, and only new ones are reported after that.
 > nowhere" and "a colleague's commit on the staging branch is invisible to everyone but its author" are about the reports
 > of staging's state: the drift report, `jig status`, housekeeping and `jig staging ack`. `jig context resolve` for a task
 > names, by its landing on staging, work of anyone that changed a file the task is about to change.
+
+> **Amended 2027-01-01** (task JIG-62-edge-deferred-findings). Patch-ids are taken with `--full-index`. An
+> acknowledgement of a commit with a binary file made before this still matches by sha; if that commit is later rebased
+> or cherry-picked, it may be reported once more and is then acknowledged again. Commits with text only are unaffected.

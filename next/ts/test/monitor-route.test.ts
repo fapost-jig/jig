@@ -154,3 +154,15 @@ test("a review takes as long as its reviewers work, and stands while there is no
   const over = [stage(0, "implement"), stage(100, "review"), stage(500, "verify")];
   assert.deepEqual([review(900, [span(150, 450)], over), review(900, [], over)], [["done", 300, false], ["done", 400, false]], "one that had none was somebody's own");
 });
+
+test("an approved gate the task is past is done, and without the approval it is unrecorded", () => {
+  const route = routeStages("T3", "full").split(", ");
+  const events = [
+    { at: iso(0), event: "stage", text: "discover" },
+    { at: iso(10), event: "stage", text: "design" },
+    { at: iso(20), event: "stage", text: "implement" },
+  ];
+  const gate = (value: string): string | undefined => stageRows(route, events, iso(30), new Map(), { gate: value }).find((r) => r.name === "human gate")?.state;
+  assert.equal(gate("approved"), "done");
+  assert.equal(gate(""), "unrecorded");
+});

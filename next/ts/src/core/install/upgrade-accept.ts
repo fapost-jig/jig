@@ -168,10 +168,10 @@ export async function alteredJigFiles(ctx: JigCtx, jigs: readonly JigCommit[], t
       const own = new Set(await differ(ctx, `${commit.sha}^`, commit.sha));
       files = files.filter((f) => own.has(f));
     }
-    const bases = absent ? await mergeBases(ctx, commit.sha, tip) : [];
-    if (bases.length > 0) {
-      const since = new Set<string>();
-      for (const b of bases) for (const f of await differ(ctx, b, tip)) since.add(f);
+    // Tips that parted may have several merge bases, each side having merged the other: a file one base holds as the tip
+    // does came from there, so the tip's own change differs from every one.
+    for (const base of absent ? await mergeBases(ctx, commit.sha, tip) : []) {
+      const since = new Set(await differ(ctx, base, tip));
       files = files.filter((f) => since.has(f));
     }
     for (const later of inTip) {

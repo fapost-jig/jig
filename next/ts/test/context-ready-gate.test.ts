@@ -22,7 +22,7 @@ test("a task filed under the check is refused while a document its change binds 
   assert.match(r.refused, /^task set: context: 4 of 4 document\(s\) the task's change binds are not acknowledged:\n/);
   assert.match(r.refused, /^ {2}\.ai\/knowledge\/conventions\/tests\.md {2}\(paths: tests\/\*\*\)$/m);
   assert.match(r.refused, /^ {2}\.ai\/knowledge\/RULES\.md {2}\(global\)$/m);
-  assert.match(r.refused, /read them, then: jig context acknowledge --task T-1 --stage implement --files <list>/);
+  assert.match(r.refused, /read them, then: jig context acknowledge --task T-1 --stage <your stage> --files <list>/);
   assert.match(r.refused, /jig context guard --task T-1 --stage implement/);
   assert.equal(stateValue(dir, "status"), "active");
 

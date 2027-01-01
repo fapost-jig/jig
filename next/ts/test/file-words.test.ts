@@ -74,5 +74,13 @@ test("a word that is a file from the working directory and not from the root is 
   const below = (w: string): boolean => w === "core/a.ts";
   assert.throws(() => fileWords("context", ["guard", "--files", "core/a.ts", "b"], none, below), /core\/a\.ts is relative to the current directory/);
   assert.throws(() => fileWords("verify", ["--files", "b", "core/a.ts"], none, below), /from the repository's root/);
-  assert.deepEqual(fileWords("context", ["guard", "--files", "core/a.ts"], none, below), ["guard", "--files", "core/a.ts"]);
+  assert.throws(() => fileWords("context", ["guard", "--files", "core/a.ts"], none, below), /core\/a\.ts is relative to the current directory/);
+  assert.throws(() => fileWords("verify", ["--files", "b,core/a.ts"], none, below), /core\/a\.ts is relative/);
+  assert.throws(() => fileWords("task", ["changes", "T", "--files", "b\n core/a.ts "], none, below), /: core\/a\.ts is relative/);
+  assert.throws(() => fileWords("knowledge", ["paths", "--files", "b core/a.ts"], none, below), /: core\/a\.ts is relative/);
+  // One value keeps what else it had: no folder refusal, nothing told to the note; acknowledge checks its own paths.
+  const spaced: string[] = [];
+  assert.deepEqual(fileWords("context", ["guard", "--files", "a,src"], src, none, (w) => spaced.push(w)), ["guard", "--files", "a,src"]);
+  assert.deepEqual(spaced, []);
+  assert.deepEqual(fileWords("context", ["acknowledge", "--files", "core/a.ts"], none, below), ["acknowledge", "--files", "core/a.ts"]);
 });

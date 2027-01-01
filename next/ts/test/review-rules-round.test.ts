@@ -5,8 +5,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { guardWithRules, unreadRulesText } from "../src/core/context/rules.ts";
 import { resolveSelectors } from "../src/core/context/selectors.ts";
+import { taskReceipt } from "../src/core/task/receipt.ts";
 import { taskStart } from "../src/core/task/start.ts";
-import { coreCtx, writeFile } from "./kit.ts";
+import { coreCtx, git, writeFile } from "./kit.ts";
 import { file, quiet, roundRepo } from "./adopted-kit.ts";
 
 const round = roundRepo("review-rules");
@@ -33,4 +34,22 @@ test("a round on a taken branch is not asked for the rules of the branch's earli
   let warned = "";
   await unreadRulesText(coreCtx(dir), "R-1", "review", dir, (text) => (warned += text));
   assert.match(warned, /conventions\/bad\.md/);
+});
+
+test("a receipt on a branch rewritten under the round says so once; the list asked for alone says it too", async (t) => {
+  const dir = round(t);
+  for (const g of ["GLOSSARY", "RULES", "ARCHITECTURE"]) writeFile(dir, `.ai/knowledge/${g}.md`, `# ${g}\n`);
+  await file(dir, "R-2");
+  await taskStart(coreCtx(dir), ["R-2", "--on-branch", "finish/x", "--base", "main"], quiet);
+  git(dir, "reset", "-q", "--hard", "main");
+  writeFile(dir, "other.txt", "rewritten\n");
+  git(dir, "add", "other.txt");
+  git(dir, "commit", "-q", "-m", "rewritten");
+  let said = "";
+  assert.equal(await taskReceipt(coreCtx(dir), ["R-2", "--stage", "review"], () => undefined, (text) => (said += text)), 0, said);
+  assert.equal(said.split("was rewritten").length - 1, 1, said);
+  // The guard of another checkout gives no warning of its own, so the list it asks for carries it.
+  let alone = "";
+  await unreadRulesText(coreCtx(dir), "R-2", "review", dir, (text) => (alone += text));
+  assert.match(alone, /was rewritten/);
 });

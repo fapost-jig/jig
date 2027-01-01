@@ -7,7 +7,7 @@ import { BRANCH, FROM, LABEL, manifestText } from "./upgrade-kit.ts";
 
 export const BUNDLE = ".ai/scripts/jig";
 export const OTHER = ".ai/templates/AGENTS.md";
-const listing = (...paths: string[]): string => manifestText(LABEL, "copy", paths.map((p) => `abc ${p}`));
+export const listing = (...paths: string[]): string => manifestText(LABEL, "copy", paths.map((p) => `abc ${p}`));
 
 /** The subject of a later run of Jig. */
 export const AGAIN = `Upgrade Jig ${LABEL} -> ${LABEL}`;

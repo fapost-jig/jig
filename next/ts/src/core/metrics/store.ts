@@ -852,7 +852,8 @@ function findingLines(db: Db): JournalLine[] {
 
 /**
  * The finding and task lines of the store as it is, for a caller that may write nothing (`jig housekeeping --dry-run`): no
- * database, no migration, no import of the journal, and no side file left by the read. Undefined with no store, one of
+ * database, no migration, no import of the journal. No side file is made while there is no log beside the store; with a
+ * log that holds something and no `-shm`, SQLite makes the `-shm` itself. Undefined with no store, one of
  * another schema, or one that cannot be read.
  */
 export function peekFindingsAndTasks(ctx: Pick<Ctx, "root">): { findings: JournalLine[]; tasks: Map<string, JournalLine> } | undefined {

@@ -1,7 +1,7 @@
 // `--files a b` means `--files a,b`: the words after the list, up to the next flag, are part of it (`jig context`,
 // `jig verify`, `jig knowledge paths`, `jig task changes`). The parsers go on reading one value, so the words are joined
-// here, before any of them sees them. A spaced list that could make a check pass over something it never checked stays
-// refused.
+// here, before any of them sees them. A list that could make a check pass over something it never checked stays refused:
+// a path that is there only from the working directory in any list, a folder or a subcommand in a spaced one.
 
 import { JigError } from "./errors.ts";
 import { CTX_USAGE, subcommands } from "./usage.ts";
@@ -24,10 +24,28 @@ function followers(args: readonly string[], at: number): readonly string[] {
   return args.slice(at + 1, end);
 }
 
+/** The words of one list value, as the command itself splits it: by commas and lines, `jig knowledge` by blanks too. */
+function split(cmd: string, values: readonly string[]): string[] {
+  const separator = cmd === "knowledge" ? /[,\s]/ : /[,\n]/;
+  return values.flatMap((v) => v.split(separator)).map((w) => w.trim()).filter((w) => w !== "");
+}
+
+/** The list that starts at `args[at]`, the value of a `--files`: none for a missing or empty one, a flag or `-`. */
+function listAt(args: readonly string[], at: number): readonly string[] {
+  const first = args[at] ?? "";
+  return first === "" || first.startsWith("-") ? [] : [first, ...followers(args, at)];
+}
+
+/** Every word of every `--files` list of the command, one value or spaced. */
+export function listedWords(cmd: string, args: readonly string[]): string[] {
+  if (!takesList(cmd, args)) return [];
+  return args.flatMap((a, i) => (a === "--files" ? split(cmd, listAt(args, i + 1)) : []));
+}
+
 /**
- * The words of `jig <cmd> <args>` with each spaced `--files` list joined by commas. Throws where a spaced list is not
- * accepted. `isDir` says whether a word names a folder; `elsewhere`, a file that is there from the working directory and
- * not from the repository's root. `spaced` is told each word of a spaced list.
+ * The words of `jig <cmd> <args>` with each spaced `--files` list joined by commas. Throws where a list is not accepted.
+ * `isDir` says whether a word names a folder; `elsewhere`, a path that is there from the working directory and not from
+ * the repository's root. `spaced` is told each word of a spaced list.
  */
 export function fileWords(cmd: string, args: readonly string[], isDir: (word: string) => boolean, elsewhere: (word: string) => boolean = () => false, spaced: (word: string) => void = () => {}): string[] {
   if (!takesList(cmd, args)) return [...args];
@@ -38,24 +56,31 @@ export function fileWords(cmd: string, args: readonly string[], isDir: (word: st
     const a = args[i] as string;
     out.push(a);
     if (a !== "--files") continue;
-    const more = followers(args, i + 1);
-    if (more.length === 0) continue;
-    // A pattern such as `.ai/knowledge/**` would record as read what nobody opened.
+    const list = listAt(args, i + 1);
+    const many = list.length > 1;
+    // `acknowledge` checks every path it is given itself and refuses aloud. A pattern such as `.ai/knowledge/**` spaced
+    // would record as read what nobody opened.
     if (sub === "acknowledge") {
-      throw new JigError("failed", `context: unknown argument: ${more[0] as string} (acknowledge takes its files comma-separated: --files a,b)`);
+      if (many) throw new JigError("failed", `context: unknown argument: ${list[1] as string} (acknowledge takes its files comma-separated: --files a,b)`);
+      continue;
     }
-    const list = [args[i + 1] as string, ...more];
-    for (const word of list.join(",").split(",")) {
-      if (word !== "") spaced(word);
-      // `jig context --files a guard` would read `guard` as a file and answer 0 with nothing checked.
-      if (cmd === "context" && sub === "" && CONTEXT_SUBS.includes(word)) throw new JigError("failed", `context: put ${word} before --files`);
-      // A folder matches neither the documents nor the tests of the files in it.
-      if (word !== "" && isDir(word)) throw new JigError("failed", `${name}: ${word} is a folder: name its files, a spaced --files list takes no folder`);
-      // A shell pattern run below the root: the lists are relative to the root, where nothing answers to these names.
-      if (word !== "" && elsewhere(word)) {
-        throw new JigError("failed", `${name}: ${word} is relative to the current directory: --files takes paths from the repository's root`);
+    for (const word of split(cmd, list)) {
+      if (many) {
+        spaced(word);
+        // `jig context --files a guard` would read `guard` as a file and answer 0 with nothing checked.
+        if (cmd === "context" && sub === "" && CONTEXT_SUBS.includes(word)) throw new JigError("failed", `context: put ${word} before --files`);
+        // A folder matches neither the documents nor the tests of the files in it.
+        if (isDir(word)) throw new JigError("failed", `${name}: ${word} is a folder: name its files, a spaced --files list takes no folder`);
+      }
+      // A path or a shell pattern written below the root: the lists are relative to the root, where nothing answers to it.
+      if (elsewhere(word)) {
+        throw new JigError(
+          "failed",
+          `${name}: ${word} is relative to the current directory: --files takes paths from the repository's root; for a file that is to be at the root, run from the root or pass the list on standard input (--files -)`,
+        );
       }
     }
+    if (list.length === 0) continue;
     out.push(list.join(","));
     i += list.length;
   }

@@ -29,10 +29,12 @@ export interface ListedRoute {
 type State = ListedRoute["stages"][number]["state"];
 
 /**
- * Where a task stands on its route. `route` is the names `jig task route` prints; `trail` the record of its stages. A stage
+ * Where a task stands on its route. `route` is the names `jig task route` prints; `written` the record of its stages. A stage
  * that is not on the route is never listed, though `current` names it while it goes on. `unknown` is what no record says.
  */
-export function listedRoute(route: readonly string[], trail: readonly RunEvent[], facts: RouteFacts): ListedRoute {
+export function listedRoute(route: readonly string[], written: readonly RunEvent[], facts: RouteFacts): ListedRoute {
+  // A stage line with no name is of a damaged file, since both writers refuse one: it is no stage.
+  const trail = written.filter((e) => e.event !== "stage" || e.text !== "");
   const names = route.map(stageKey);
   const entries = stageEntries(trail);
   const entered = (name: string): boolean => entries.some((e) => sameStage(e, name));

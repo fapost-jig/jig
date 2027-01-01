@@ -39,7 +39,7 @@ async function gitOut(ctx: JigCtx, args: readonly string[], input?: string): Pro
 
 /** `jig_staging_patch_ids`: `<patch-id> <sha>` lines for the commits, by content; a commit with no diff has none. */
 export async function patchIds(ctx: JigCtx, shas: readonly string[]): Promise<string> {
-  const log = await git(ctx, ctx.root, ["log", "--no-walk=unsorted", "--stdin", "-p", "--no-color", "--no-ext-diff", "--format=commit %H"], { input: shas.map((s) => `${s}\n`).join("") });
+  const log = await git(ctx, ctx.root, ["log", "--no-walk=unsorted", "--stdin", "-p", "--full-index", "--no-color", "--no-ext-diff", "--format=commit %H"], { input: shas.map((s) => `${s}\n`).join("") });
   const r = await git(ctx, ctx.root, ["patch-id", "--stable"], { input: log.stdout });
   return r.code === 0 ? text(r.stdout) : "";
 }

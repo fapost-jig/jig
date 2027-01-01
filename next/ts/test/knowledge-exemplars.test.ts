@@ -111,6 +111,8 @@ const UNREADABLE: Record<string, string> = {
   comment: "exemplars:\n  - src/a.ts\n  # more\n  - src/b.ts\n",
   blank: "exemplars:\n",
   quoted: "exemplars:\n  - 'src/a.ts'\n",
+  "spaced-key": "exemplars :\n  - src/nope.ts\n",
+  "quoted-key": '"exemplars":\n  - src/nope.ts\n',
 };
 
 test("check fails a list it cannot read whole, naming the form wanted", async (t) => {
@@ -164,10 +166,13 @@ test("add writes to a document with CRLF line ends, and check reads it back", as
 
 test("add and remove refuse a list they cannot read whole and write nothing; an unknown word is the usage", async (t) => {
   const dir = repo(t);
-  doc(dir, "a", UNREADABLE["comment"] as string);
-  const before = readFile(dir, `${DIR}/a.md`);
-  for (const op of ["add", "remove"]) await assert.rejects(edit(dir, op, "convention-a", "src/a.ts"), /expected a list of paths/, op);
-  assert.equal(readFile(dir, `${DIR}/a.md`), before);
+  // A key the line reader does not see as `exemplars:` would otherwise get a second key beside it.
+  for (const name of ["comment", "spaced-key", "quoted-key"]) {
+    doc(dir, "a", UNREADABLE[name] as string);
+    const before = readFile(dir, `${DIR}/a.md`);
+    for (const op of ["add", "remove"]) await assert.rejects(edit(dir, op, "convention-a", "src/a.ts"), /expected a list of paths/, `${name} ${op}`);
+    assert.equal(readFile(dir, `${DIR}/a.md`), before, name);
+  }
   await assert.rejects(edit(dir, "list", "convention-a", "src/a.ts"), /usage: jig knowledge exemplars add\|remove <id> <path>/);
   await assert.rejects(edit(dir, "add", "convention-a"), /usage: jig knowledge exemplars/);
 });
