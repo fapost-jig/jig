@@ -4,11 +4,11 @@
 // test of the new kind may use it; task-prdo-helpers.ts re-exports it for the files of the old kind.
 //
 // The pull request's head is the field `head` when a test sets it (no git is asked for it); else it is HEAD of the project
-// the stub was made for.
+// the stub was made for. A call the stub has no case for is refused and kept as a stray of kit.ts, which fails the test file.
 
 import fs from "node:fs";
 import path from "node:path";
-import { git } from "./kit.ts";
+import { git, keepStray } from "./kit.ts";
 import type { ForgeAnswer } from "./kit.ts";
 import { tmpDir } from "./helpers.ts";
 
@@ -154,6 +154,7 @@ export class Stub {
         this.mergeArgv = `${args.slice(2).join("\n")}\n`;
         return this.mergeRc === 0 ? run0("") : fail(this.mergeRc, "GraphQL: Base branch policy prohibits the merge\n");
       default:
+        keepStray("gh", args);
         return fail(1, `gh stub: unexpected call: ${line}\n`);
     }
   }
@@ -213,6 +214,7 @@ export class Stub {
         this.glabMergeArgv = `${args.slice(2).join("\n")}\n`;
         return this.glabMergeRc === 0 ? run0("") : fail(this.glabMergeRc, "ERROR: 405 Method Not Allowed\n");
       default:
+        keepStray("glab", args);
         return fail(1, `glab stub: unexpected call: ${args.join(" ")}\n`);
     }
   }

@@ -4,9 +4,10 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { Config, Frontmatter, JsonEnvelope, TaskState } from "../src/schemas/index.ts";
+import { isMain } from "./is-main.ts";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const schemasDir = path.join(root, "schemas");
@@ -41,7 +42,7 @@ export function drift(dir = schemasDir): string[] {
   return bad;
 }
 
-if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isMain(import.meta.url)) {
   if (process.argv.includes("--check")) {
     const bad = drift();
     if (bad.length > 0) {

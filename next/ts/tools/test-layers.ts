@@ -34,6 +34,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isMain } from "./is-main.ts";
 
 export type Reason = "dispatcher" | "executor" | "slow" | "scenarios";
 export const REASONS: readonly Reason[] = ["dispatcher", "executor", "slow", "scenarios"];
@@ -840,4 +841,4 @@ function main(argv: readonly string[]): number {
   return 2;
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) process.exitCode = main(process.argv.slice(2));
+if (isMain(import.meta.url)) process.exitCode = main(process.argv.slice(2));

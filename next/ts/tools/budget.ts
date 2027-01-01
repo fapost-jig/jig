@@ -37,6 +37,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { budgetExempt, parseRatchet } from "./test-layers.ts";
+import { isMain } from "./is-main.ts";
 
 /** Seconds per file, files relative to next/ts with forward slashes. */
 export type Durations = ReadonlyMap<string, number>;
@@ -441,7 +442,7 @@ export async function budgetMain(argv: readonly string[], io: Io, packageRoot: s
   return 1;
 }
 
-if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+if (isMain(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "jig-budget-"));
   const summaryFile = process.env.GITHUB_STEP_SUMMARY;
