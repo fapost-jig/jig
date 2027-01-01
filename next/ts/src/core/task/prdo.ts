@@ -23,6 +23,7 @@ import { revisionClaim, revisionDir, revisionRead } from "../storage/revision.ts
 import { validTaskId } from "../storage/state-read.ts";
 import { hasState } from "../storage/tasks.ts";
 import { mergePrCommandRefusal, prdoRefusalCode, requestReviewCommandRefusal } from "./actions.ts";
+import { isOrWasBase, mergeIsHumans, promotionWords } from "./basebranch.ts";
 import { closeBuild, closeDone, closeRefusalCached } from "./close.ts";
 import { taskBase } from "./current.ts";
 import { taskJsonOne } from "./json.ts";
@@ -263,6 +264,9 @@ export async function taskMergePr(ctx: JigCtx, args0: readonly string[], asJson:
     }
   }
   const sha = v.head;
+  if (outcome === "merged" && !p.human && v.base !== "" && (await mergeIsHumans(ctx, v.base, sha, stateGet(ctx, id, "base_commit")))) {
+    throw new JigError("wrong-flow", `${who}: ${promotionWords(v.base)}: jig task merge-pr ${id} --by human`);
+  }
   if (outcome === "merged") {
     const lastCheck = await mergeChecks(ctx, prdo, who, id, url, sha, v);
     // 3. The revision, right before the forge is written.
@@ -334,8 +338,8 @@ async function mergeChecks(
   if (state !== "green") throw new JigError("ci-pending", `${who}: the checks of ${url} have not finished`);
   // A release's notes must still describe the base's tip. The head is the pull request's, since this runs wherever the
   // person is, not on the branch.
-  const baseBranch = cfg(ctx, ctx.keys, "git.base_branch", "main");
-  if (v.base !== baseBranch) return undefined;
+  const baseBranch = v.base;
+  if (baseBranch === "" || !(await isOrWasBase(ctx, baseBranch, stateGet(ctx, id, "base_commit"), sha))) return undefined;
   const here = async (): Promise<boolean> => (await git(ctx, ctx.root, ["cat-file", "-e", `${sha}^{commit}`])).code === 0;
   // The head must be here to tell whether the merge raises the version: a head this clone lacks is fetched from origin's
   // branch, and one still missing refuses rather than merging a release unchecked.

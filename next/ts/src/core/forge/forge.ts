@@ -51,6 +51,8 @@ export interface ShipPrOpts {
   readonly reviewers?: string;
   /** Told when the pull request was already open: `reviewers` were not requested, and the caller asks them itself. */
   readonly onOpen?: () => void;
+  /** Told when the pull request already open was given the body file's content (`syncDraft`); otherwise it keeps its own. */
+  readonly onReplaced?: () => void;
 }
 
 /** A check asked once more after CI is green, right before the merge: why the merge must not happen now, or "". */
@@ -594,6 +596,7 @@ export class Forge {
             const edit = await this.gh(["pr", "edit", url, "--body-file", bodyFile], true);
             if (edit.code !== 0) throw await refused("gh pr edit", edit);
           }
+          if (replace) o.onReplaced?.();
           p(`${who}: ${url} is now a draft${replace ? ", its body replaced" : ""}\n`);
         } else if (o.syncDraft === true) {
           // The same read the merge step makes, so the run's memory can answer it. A read that fails touches nothing.
@@ -606,6 +609,7 @@ export class Forge {
             }
             const ready = await this.gh(["pr", "ready", url], true);
             if (ready.code !== 0) throw await refused("gh pr ready", ready);
+            if (replace) o.onReplaced?.();
             p(`${who}: ${url} is ready for review now${replace ? ", its body replaced" : ""}\n`);
           }
         }
@@ -632,6 +636,7 @@ export class Forge {
         const replace = (readText(bodyFile) ?? "").trim() !== "";
         const upd = await this.glab(["mr", "update", glabIid(url), o.draft === true ? "--draft" : "--ready", ...(replace ? ["--description", desc] : [])]);
         if (upd.code !== 0) throw die(`${who}: glab mr update failed on ${url}:\n${chomp(both(upd))}\nThe commit is pushed; running the ship again goes on from it.`);
+        if (replace) o.onReplaced?.();
         p(`${who}: ${url} is ${o.draft === true ? "now a draft" : "ready for review now"}${replace ? ", its description replaced" : ""}\n`);
       }
       return url;

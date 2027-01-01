@@ -7,7 +7,7 @@ domains:
   - task
 paths: []
 summary: Why jig task ship in the staging flow opens the pull request into git.staging_branch and none into the base, does not merge until landing is built, stops after the push for external landing, ships an epic task into its epic, and reads the flow from the base branch too.
-reviewed_at: 2026-11-12
+reviewed_at: 2027-01-01
 ---
 # In the staging flow a task ships into the staging branch, and `task ship` does not land it there yet
 
@@ -137,3 +137,20 @@ The cost of the staging flow's strict fetch is said here too: on that flow a shi
 staging branch at every level, `commit` included, to judge the clean-branch rule, and refuses with
 nothing committed when it cannot. Offline, a commit-level ship on the staging flow refuses where the
 direct flow commits.
+
+## Amendment (2027-01-01): a task that renames the base branch does not pass staging by it
+
+A branch that changed `git.base_branch` read its own pull request into the base branch as one into "another branch", so
+the staging flow did not apply to it: it merged into the base branch, with an epic along or a release's notes unchecked. Now
+the branch the pull request goes into names the base branch too (ADR-0039, amendment of the same day). Such a task still
+opens its pull request into the base branch, not into staging, and a person merges it; with an epic along it is refused
+before the commit, as a change of the flow is. Like a round, it is not pushed while auto-merge is on, or not known to be
+off, for a pull request of its branch into the base branch. A task that changes the flow is unchanged.
+
+Rejected: sending it through staging, which `jig task land` would then refuse for an open pull request, since it reads the
+same config of the branch; refusing it before the commit, which leaves the agent no way to open the pull request at all.
+
+A task whose base was the base branch when it started, by the config at its `base_commit`, is held as one that renames it
+(ADR-0039): into that branch, merged by a person, refused with an epic along, with the finishing task named as the way.
+`jig task merge-pr` without `--by human` does not merge a pull request into such a branch on the staging flow, unless its
+head changes the flow (`mergeIsHumans`, `core/task/basebranch.ts`).

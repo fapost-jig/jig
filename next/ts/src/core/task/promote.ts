@@ -20,7 +20,7 @@ import { bashTempDir, paths } from "../os/paths.ts";
 import { queuePlace } from "../queue/read.ts";
 import { epicByPullRequest, epicsCarried, fetchEpics, openEpics, specOfEpic, unfinishedText } from "../staging/epics.ts";
 import type { CarriedEpic } from "../staging/epics.ts";
-import { differsNamed, differsTail, removedDiffering } from "../spec/differs.ts";
+import { differsCheck, differsNamed, differsTail, removedDiffering } from "../spec/differs.ts";
 import { forgeCacheNote } from "../staging/forgecache.ts";
 import { stagingWalk } from "../staging/parked.ts";
 import { cfg } from "../storage/config.ts";
@@ -992,6 +992,8 @@ export async function sendPromotion(run: PromoteRun, m: PromotionMerge, s: Promo
   // No forge at all was refused above; this is a forge that answered without an https address.
   if (!url.startsWith("https://")) throw needsPerson(run, "forge-unavailable", `${who}: no forge available; open the pull request from ${branch} into ${base} by hand`);
   const alreadyOpen = said.includes("(already open)");
+  // A pull request already open keeps its text.
+  if (alreadyOpen && named > 0) out(differsCheck(who));
   // Open now, whether just opened or already so; an auto-merge only arms the forge to merge it later.
   await forgeCacheNote(ctx, { state: "open", head: branch, base, url, commit: tip });
   if (haveWs) await rewriteState(ctx, id, WHO, "promote_url", url, run.err);

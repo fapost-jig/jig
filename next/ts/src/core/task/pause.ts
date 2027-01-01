@@ -374,8 +374,9 @@ export async function taskResume(ctx: JigCtx, args: readonly string[], err: Say)
     ctx,
     id,
     (state) => {
-      if (valueIn(state, "paused_stash") === sha) return resumed(state);
       const here = sha === "" ? "" : `; the stash ${sha} is applied here`;
+      if (valueIn(state, "paused") !== "true") throw new JigError("stale-revision", `task resume: ${id} is not paused any more: another command ended its pause meanwhile${here}`);
+      if (valueIn(state, "paused_stash") === sha) return resumed(state);
       throw new JigError("stale-revision", `task resume: ${id} was paused again meanwhile, and that pause stays${here}`);
     },
     err,

@@ -15,6 +15,7 @@ import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
 import { git, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
+import type { ShipPrOpts } from "../forge/forge.ts";
 import { freshBaseRef } from "../git/fresh.ts";
 import { versionNewer } from "../install/upgrade.ts";
 import { paths } from "../os/paths.ts";
@@ -26,7 +27,7 @@ import { Temps, afterFirst, bytesOf as fileBytes, firstLine } from "../task/ship
 import { checkStaged, deferredTail, issueSubject, shipCommit, shipLeave, staged } from "../task/shipsteps.ts";
 import { releaseVersion } from "../version.ts";
 import { SP } from "./awk.ts";
-import { differingAt, differsNamed, differsTail, removedRef } from "./differs.ts";
+import { differingAt, differsCheck, differsNamed, differsTail, removedRef } from "./differs.ts";
 import { draftConsume } from "./draft.ts";
 import { finishByTask } from "./finish.ts";
 import type { EpicFinishCheck, FinishingDeferral } from "./finish.ts";
@@ -126,7 +127,7 @@ function here(r: Run, f: string): string {
  * `spec_ship_steps <level> <branch> <base> <message-file> <title> <body-file> [<draft>] [<idea>]`: commit, push, open the
  * pull request, stopping where <level> stops; the URL of the pull request, "" when none.
  */
-async function steps(r: Run, level: string, branch: string, base: string, msg: string, title0: string, body0: string, draft: boolean, idea = ""): Promise<string> {
+async function steps(r: Run, level: string, branch: string, base: string, msg: string, title0: string, body0: string, draft: boolean, idea = "", watch: Pick<ShipPrOpts, "onOpen" | "onReplaced"> = {}): Promise<string> {
   const { ctx, forge } = r;
   const before = idea !== "" ? await sha(ctx, "HEAD") : "";
   await shipCommit(ctx, WHO, here(r, msg), [], r.say, (t) => r.out.err(t));
@@ -146,7 +147,7 @@ async function steps(r: Run, level: string, branch: string, base: string, msg: s
   const message = fileBytes(r.cwd, msg);
   const title = title0 !== "" ? title0 : Buffer.from(firstLine(message), "latin1").toString("utf8");
   const body = body0 !== "" ? here(r, body0) : r.temps.file("jig-ship-body", afterFirst(message));
-  return forge.shipPr(WHO, branch, base, title, body, r.say, { draft, syncDraft: true });
+  return forge.shipPr(WHO, branch, base, title, body, r.say, { draft, syncDraft: true, ...watch });
 }
 
 /** The paths staged outside <rel>/, one a line. */
@@ -355,9 +356,9 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
   // The decisions that differ from the request go where the reviewers read them. While the removal is still to be
   // committed (the spec is in HEAD), into that commit and the body; after that into the body alone.
   const marked = await differingAt(ctx, src, id);
+  let count = 0;
   if (marked.length > 0) {
     const pending = src === (await sha(ctx, "HEAD"));
-    let count = 0;
     const added = (of: Buffer): Buffer => {
       const tail = differsTail(marked, of.toString("utf8"));
       count = Math.max(count, differsNamed(tail));
@@ -371,7 +372,10 @@ async function shipFinal(r: Run, id: string, level: string, branch: string, def:
     if (pending) named = r.temps.file("jig-spec-msg", added(fileBytes(r.cwd, named)));
     if (count > 0) r.say(`spec ship: decisions that differ from the request named: ${count}\n`);
   }
-  const url = await steps(r, level, head, def, named, titled, body, draft);
+  let wasOpen = false;
+  let replaced = false;
+  const url = await steps(r, level, head, def, named, titled, body, draft, "", { onOpen: () => void (wasOpen = true), onReplaced: () => void (replaced = true) });
+  if (count > 0 && wasOpen && !replaced) r.say(differsCheck(WHO));
   if (level !== "merge") return;
   if (refused) {
     r.say("not merged: release.merge is human in this clone; the release's merge is the person's\n");

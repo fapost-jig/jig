@@ -10,7 +10,7 @@ domains:
 paths:
   - schemas/state.md
 summary: Why every task records its own base branch, why bases resolve origin first, and why work merged elsewhere is flagged wrong-base rather than merged.
-reviewed_at: 2026-12-27
+reviewed_at: 2027-01-01
 ---
 # ADR-0039: A task records the branch it is cut from and has to land on
 
@@ -115,3 +115,15 @@ protection `wrong-base` used to give it. When a task has no pull request into it
 > pushed at all while a pull request of the branch into `git.base_branch` has the forge's auto-merge on, or the forge does not say: a
 > push alone would merge the fixes. The forge is asked, not `git.promote_merge`, whose value differs between the branches. The git flow itself binds a round as any task: one with a fault,
 > or another than the base branch has now, refuses before the commit, and the pull request that changes the flow is no promotion.
+
+> **Amendment (2027-01-01, task JIG-59-ship-deferred-findings).** `git.base_branch` is read from the checkout, so a branch
+> that renames it decided by that which rules its own way in was held to. Where a pull request's target is judged to be the
+> base branch, `jig task ship` and `jig task merge-pr` now take it as such when the checkout says so or the target itself
+> does (`core/task/basebranch.ts`): `git.base_branch` of the config committed at the target, `main` when that config does
+> not set the key, the config at the fork point when the target has none, and the checkout's when neither has one. The
+> staging hold of a round, the refusal of an epic taken past staging and the check of a release's notes follow it. The other
+> readers of the key are unchanged.
+>
+> A rename made after a task started leaves it the old name: the config at the task's `base_commit` counts too
+> (`isOrWasBase`), so that task is still held, not taken for one cut from another branch. `jig task merge-pr` by the agent
+> refuses what that hold leaves to the human.
