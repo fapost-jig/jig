@@ -11,6 +11,7 @@ import type { Forge } from "../forge/forge.ts";
 import { baseRef } from "../git/read.ts";
 import { showPath } from "../git/refs.ts";
 import { paths } from "../os/paths.ts";
+import { hookRecordLines } from "../storage/adapters.ts";
 import { cfg } from "../storage/config.ts";
 import { entryNames, isFile, readText } from "../storage/housekeeping.ts";
 import { cloneRoot } from "../storage/revision.ts";
@@ -320,14 +321,7 @@ export async function manifestPathsAt(ctx: JigCtx, ref: string): Promise<string[
 async function hookFiles(ctx: JigCtx, ref: string): Promise<string[] | undefined> {
   const m = await manifestAt(ctx, ref);
   if (m === undefined) return undefined;
-  const out: string[] = [];
-  for (const raw of m.split("\n")) {
-    const line = raw.replace(/\r$/, "");
-    if (line === "---") break;
-    const hit = /^hook\.[^:\s]+:[ ]?[^ ]* (.+)$/.exec(line);
-    if (hit !== null) out.push(hit[1] as string);
-  }
-  return out;
+  return hookRecordLines(m).flatMap(([, value]) => /^[^ ]* (.+)$/.exec(value)?.[1] ?? []);
 }
 
 /**

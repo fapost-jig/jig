@@ -314,7 +314,7 @@ async function requireSameVersion(ctx: JigCtx, source: string, installed: string
 }
 
 /** The version the manifest records: files kept as conflicts are not the source's, so an installed project then keeps its own. */
-function versionToRecord(recorded: string, taken: string, conflicts: number): string {
+export function versionToRecord(recorded: string, taken: string, conflicts: number): string {
   return recorded !== "" && conflicts > 0 ? recorded : taken;
 }
 

@@ -35,7 +35,7 @@ import { worktreeOf } from "../checkout/leave.ts";
 import { branchLeave, shipLeave } from "../task/shipsteps.ts";
 import { recordChanged } from "../task/written.ts";
 import { branchPr, branchPrState, forgeCacheRecord } from "./upgrade-forge.ts";
-import { alteredJigFiles, branchCommits, changedOnBase, clean, commitList, retryCommand, syncWords } from "./upgrade-accept.ts";
+import { alteredJigFiles, branchCommits, canPutBack, changedOnBase, clean, commitList, retryCommand, shellWord, syncWords } from "./upgrade-accept.ts";
 import type { Altered, BranchCommits, Tips } from "./upgrade-accept.ts";
 import type { NetDeadline } from "../forge/net.ts";
 import { freshBaseRef } from "../git/fresh.ts";
@@ -64,7 +64,7 @@ import { behindBranches } from "./upgrade-branches.ts";
 import type { Behind } from "./upgrade-branches.ts";
 import { requireBundledSource } from "./bundled-source.ts";
 import { handOver, handedOff, portLauncher } from "./handoff.ts";
-import { Installer, fallbackVersion, relpath, sourceDeclared } from "./init.ts";
+import { versionToRecord, Installer, fallbackVersion, relpath, sourceDeclared } from "./init.ts";
 import { CODEX_APPROVAL_STEP, applyHooks, connectedLine, hookLine, hookNote, hookRecords, mergeRecords, pasteStep, planHooks, writtenFiles } from "./hooks.ts";
 import type { HookOutcome } from "./hooks.ts";
 import { manifestEntries, manifestPaths, writeManifest } from "./manifest.ts";
@@ -239,6 +239,21 @@ export function lintIgnoreSteps(root: string): string[] {
 export function messageText(from: string, to: string, summary: string, steps: readonly string[], hooks: readonly string[] = []): string {
   const connected = hooks.length === 0 ? "" : `Hooks connected:\n${hooks.map((h) => `${h}\n`).join("")}To turn one off, remove its entry from that file; jig upgrade does not add it back.\n\n`;
   return `Upgrade Jig ${from === "" ? "unknown" : from} -> ${to}\n\n${summary}\n\n${connected}Manual steps:\n${steps.map((s) => `${s}\n`).join("")}\nUpgrading: https://jig.fapost.in/upgrading\n`;
+}
+
+/** The `Manual steps:` of a message `messageText` wrote, one `- ` step each, a step's further lines with it; none where it has none. */
+export function messageSteps(message: string): string[] {
+  const head = "\nManual steps:\n";
+  const at = message.indexOf(head);
+  if (at < 0) return [];
+  const rest = message.slice(at + head.length);
+  const end = rest.lastIndexOf("\nUpgrading: ");
+  const steps: string[] = [];
+  for (const line of (end < 0 ? "" : rest.slice(0, end)).split("\n")) {
+    if (line.startsWith("- ")) steps.push(line);
+    else if (steps.length > 0) steps[steps.length - 1] += `\n${line}`;
+  }
+  return steps.map((s) => s.replace(/\n+$/, ""));
 }
 
 /** The first `jig.version:` value of a manifest's text, "" for none. */
@@ -1347,6 +1362,8 @@ export class Upgrade {
   async link(source: string, profiles: readonly string[], adapters: readonly string[], dry: boolean): Promise<void> {
     const ins = new Installer(this.ctx);
     const t: Tally = { placed: 0, kept: 0, removed: 0, conflict: 0, reconciled: 0 };
+    /** `.ai/scripts` is what the project runs: while it leads elsewhere, the source's version is not the project's. */
+    let scriptsElsewhere = false;
     const one = (target: string, link: string): void => {
       const c = ins.t.created;
       const k = ins.t.conflict;
@@ -1357,6 +1374,7 @@ export class Upgrade {
     };
     const root = this.ctx.root;
     one(`${source}/scripts`, `${root}/.ai/scripts`);
+    scriptsElsewhere = ins.t.conflict > 0;
     one(`${source}/templates/knowledge`, `${root}/.ai/templates/knowledge`);
     one(`${source}/templates/scheduler`, `${root}/.ai/templates/scheduler`);
     one(`${source}/templates/spec`, `${root}/.ai/templates/spec`);
@@ -1383,24 +1401,38 @@ export class Upgrade {
     this.doHooks(dry);
     this.countHooks(t);
 
-    if (dry) {
-      this.summary(t, "unchanged (dry run)");
-      return;
-    }
     let recordSource = "";
     if (await this.recordsSource(source, t.placed)) recordSource = source;
     else if (t.reconciled !== 0) {
       recordSource = manifestSource(this.ctx);
       if (recordSource === "") recordSource = header(this.ctx, "jig.source");
     }
+    const declared = recordSource === "" ? "" : declaredOrRunning(this.ctx, recordSource);
+    // Only where the offered source is recorded: a header rewritten for the recorded one keeps following that checkout.
+    const version = recordSource === source ? versionToRecord(header(this.ctx, "jig.version"), declared, scriptsElsewhere ? 1 : 0) : declared;
+    const kept = version !== declared;
+    // `to` is what the manifest holds after the run, which records nothing where nothing came from the source.
+    this.d.to = (recordSource === "" ? header(this.ctx, "jig.version") : version) || this.d.to;
+    const keptLine = (): void => {
+      if (!kept) return;
+      const again = retryCommand("", this.from, false);
+      this.say(`version: the manifest still says ${version}: .ai/scripts is not a link into ${source}; move it away and run \`${again}\` again`);
+    };
+
+    if (dry) {
+      this.summary(t, "unchanged (dry run)");
+      keptLine();
+      return;
+    }
     if (recordSource !== "") {
-      writeManifest(this.ctx, { version: declaredOrRunning(this.ctx, recordSource), source: recordSource, adapters: csv(adapters), mode: "link", section: this.section.record, hooks: [...this.hooks.records] }, []);
+      writeManifest(this.ctx, { version, source: recordSource, adapters: csv(adapters), mode: "link", section: this.section.record, hooks: [...this.hooks.records] }, []);
       this.summary(t, "updated");
       if (recordSource !== source) this.keptSourceNote(source, "link");
     } else {
       this.summary(t, "unchanged");
       this.keptSourceNote(source, "link");
     }
+    keptLine();
   }
 
   // --- copy mode ---
@@ -1896,11 +1928,6 @@ export class Upgrade {
     this.branch = name;
     this.d.outcome = "upgraded";
     this.d.commit = tip.sha;
-    // The run that cut the branch placed the bundle when the base has none: its steps are said again here.
-    const holds = async (r: string): Promise<boolean> => (await this.git(["cat-file", "-e", `${r}:${BUNDLE}`])).code === 0;
-    const baseRef = await gitBaseRef(this.ctx, base);
-    this.bundleArrives = baseRef !== "" && (await holds(tip.sha)) && !(await holds(baseRef));
-    this.d.steps = await this.manualSteps(based);
     const dir = `${this.ctx.root}/.ai/runtime/upgrade`;
     const msg = `${dir}/message`;
     try {
@@ -1916,6 +1943,8 @@ export class Upgrade {
       throw die(`upgrade: cannot write ${msg}`);
     }
     if (log.code !== 0) throw die(`upgrade: cannot write ${msg}`);
+    // The steps the first run listed, the hooks' among them, are in Jig's commit: none are worked out again here.
+    this.d.steps = tip.jig === "" ? [] : messageSteps(log.out);
     // Nothing here needs the tree, so nothing is held while CI is waited for.
     await this.closeTree();
     await this.shipBranch(base, msg, tip.sha);
@@ -2001,13 +2030,17 @@ export class Upgrade {
   ): Promise<never> {
     const code = o.code ?? "branch-has-other-commits";
     const sha = o.sha ?? "";
+    // Of tips that parted (`check`: here, then origin's), each is held to the commits of Jig's it contains before the other's.
     let altered: Altered | undefined;
     let tip = "";
-    for (const at of o.check ?? (sha === "" ? [] : [sha])) {
+    const check = o.check ?? (sha === "" ? [] : [sha]);
+    for (const at of check) {
       if (at === "" || commits.jig === "") continue;
-      altered = await alteredJigFiles(this.ctx, commits.jigs, at);
+      const found = await alteredJigFiles(this.ctx, commits.jigs, at);
+      if (found === undefined || (altered !== undefined && found.absent)) continue;
+      altered = found;
       tip = at;
-      if (altered !== undefined) break;
+      if (!found.absent) break;
     }
     const repeat = retryCommand("", this.from, this.unreleased);
     // A sha that is not the tip, on a branch with nothing to accept: the flag does not apply.
@@ -2026,7 +2059,11 @@ export class Upgrade {
     // No command to join the tips where the joined branch would be refused.
     if (o.sync !== undefined && o.sync !== "" && !(sha === "" && altered !== undefined)) lines.push(`${o.sync}.`);
     if (commits.jig === "") lines.push("It holds no commit of Jig's upgrade to this version, so what it changed of Jig's files cannot be told: review and merge it yourself.");
-    else if (altered !== undefined) lines.push(await this.alteredWords(base, commits, altered, tip));
+    else if (altered?.absent === true) {
+      const where = tip === check[0] ? "on origin" : "here";
+      const { commit, files } = altered;
+      lines.push(`Jig's commit ${commit.sha.slice(0, 12)} "${commit.subject}" is only ${where} and holds ${files.map(clean).join(", ")} otherwise, so the two cannot be joined: keep one of them, and review and merge it yourself.`);
+    } else if (altered !== undefined) lines.push(await this.alteredWords(name, base, commits, altered, tip, check.length > 1));
     else if (code === "branch-diverged") lines.push(`Then run \`${repeat}\` again.`);
     else if (sha === "") lines.push(`Then run \`${repeat}\` again: it lists the commits and the command that accepts them.`);
     else {
@@ -2037,19 +2074,23 @@ export class Upgrade {
   }
 
   /** What a person can do about Jig's files that the branch holds otherwise than a commit of Jig's. */
-  async alteredWords(base: string, commits: BranchCommits, altered: Altered, tip: string): Promise<string> {
+  async alteredWords(name: string, base: string, commits: BranchCommits, altered: Altered, tip: string, parted: boolean): Promise<string> {
     const { commit, files } = altered;
-    const theirs = await changedOnBase(this.ctx, await gitBaseRef(this.ctx, base), commit.sha, tip, files);
+    const bref = await gitBaseRef(this.ctx, base);
+    const theirs = await changedOnBase(this.ctx, bref, commit.sha, tip, files);
     const rest = files.filter((f) => !theirs.includes(f));
     const list = (l: readonly string[]): string => l.map(clean).join(", ");
     const words = [`It changes Jig's own files, which cannot be accepted: ${list(files)}.`];
     if (theirs.length > 0) words.push(`${base} changed ${list(theirs)} after Jig cut its commit, and the branch took that in: keep it, and review and merge the branch or its pull request yourself.`);
-    if (rest.length > 0) {
-      words.push(
-        commits.jigs.length > 1
-          ? `Jig's commit ${commit.sha.slice(0, 12)} "${commit.subject}" holds ${list(rest)} otherwise than the branch does: review and merge the branch yourself.`
-          : `Put ${theirs.length > 0 ? list(rest) : "them"} back as ${commit.sha.slice(0, 12)} has them, or review and merge the branch yourself.`,
-      );
+    if (rest.length === 0) return words.join(" ");
+    const short = commit.sha.slice(0, 12);
+    const them = rest.length === 1 ? "it" : "them";
+    const back = !parted && theirs.length === 0 && (await canPutBack(this.ctx, bref, commits.jig, commits.jigs, altered));
+    if (commits.jigs.length === 1) {
+      words.push(back ? `Put them back as ${short} has them, or review and merge the branch yourself.` : "Review and merge the branch yourself.");
+    } else {
+      const command = `put ${them} back with \`git checkout ${short} -- ${rest.map((f) => shellWord(clean(f))).join(" ")}\` on ${name}, commit and push, or `;
+      words.push(`Jig's commit ${short} "${commit.subject}" holds ${list(rest)} otherwise than the branch does: ${back ? command : ""}review and merge the branch yourself.`);
     }
     return words.join(" ");
   }
@@ -2061,16 +2102,21 @@ export class Upgrade {
   async finishTree(from: string, to: string, summary: string): Promise<void> {
     const base = cfg(this.ctx, this.ctx.keys, "git.base_branch", "main");
     const rc = await this.selfCheck(false);
-    this.configNote(false);
-    await this.linesNote(false);
+    // Said by the run that ends, before it leaves the tree: a run redone in the checkout says them there.
+    const notes = async (): Promise<void> => {
+      this.configNote(false);
+      await this.linesNote(false);
+    };
     this.d.level = this.effLevel;
     if (rc !== 0) {
+      await notes();
       this.d.outcome = "incomplete";
       this.say("upgrade: not committed, because the install is not complete; run `jig upgrade` again");
       return;
     }
     await this.stageChange();
     if ((await this.staged()).length === 0) {
+      await notes();
       this.d.outcome = "nothing-to-do";
       this.say("upgrade: nothing changed");
       this.swap(this.main);
@@ -2105,6 +2151,7 @@ export class Upgrade {
         this.redo = true;
         return;
       }
+      await notes();
       this.d.outcome = "incomplete";
       throw new JigError(
         "commit-refused",
@@ -2119,6 +2166,7 @@ export class Upgrade {
     this.d.outcome = "upgraded";
     this.d.commit = (await this.git(["rev-parse", "HEAD"])).out.replace(/\n$/, "");
     this.io.out(`committed ${(await this.git(["rev-parse", "--short", "HEAD"])).out.replace(/\n$/, "")}\n`);
+    await notes();
     this.swap(this.main);
     await this.shipBranch(base, msg);
   }

@@ -338,7 +338,7 @@ refused in Jig's tree goes on in your checkout, and there the first four rows ar
 | `… is what an unfinished write left, and git will not remove it; delete that directory, then try again` | A run that was cut short left a directory under `.git/jig/` where Jig's tree goes (`tree-in-the-way`). Delete the directory the message names, then run `jig upgrade` again. |
 | `upgrade: not committed: git refused the commit in Jig's tree: …` | Git itself refused the commit in Jig's tree, and the project has no pre-commit hook to blame (`commit-refused`): a signing setup that cannot sign there, say. Nothing was left behind and your checkout was not touched. Fix what git's line names, then run `jig upgrade` again. A pre-commit hook that fails there no longer refuses the upgrade: the run goes on in your checkout ([below](#where-the-upgrade-works-and-who-merges-it)). |
 | `upgrade: jig/upgrade-<version> carries commits Jig did not write, so Jig does not push or merge it for you …` | With `upgrade.merge: agent`, the branch an earlier run left for this version holds a commit that is not Jig's upgrade commit, and your own `agent.git` is not `merge`; at `merge` too when the branch here and on origin differ or an `--accept-commits` run is refused (`branch-has-other-commits` in `--json`). Nothing was pushed or merged. The message lists those commits; if you want them in, accept them ([below](#a-fix-of-your-own-on-the-upgrade-branch)). |
-| `upgrade: jig/upgrade-<version> here and on origin differ, so nothing was sent …` | Your branch and origin's are not at the same commit (`branch-diverged` in `--json`). The message names the git command for the case; run it, then `jig upgrade` again. When one side also holds a commit that is not Jig's, the refusal is the row above and names that command too. |
+| `upgrade: jig/upgrade-<version> here and on origin differ, so nothing was sent …` | Your branch and origin's are not at the same commit (`branch-diverged` in `--json`). The message names the git command for the case; run it, then `jig upgrade` again. When one side also holds a commit that is not Jig's, the refusal is the row above and names that command too. When joining the two sides would be refused, because they hold a file Jig installed differently, it names no command: keep one side, and review and merge it yourself. |
 
 `jig upgrade --dry-run` does not refuse for these reasons; it prints them as `note:` lines, so you
 can see them before you try. The one refusal a dry run shares with the real run is a source that is
@@ -372,13 +372,17 @@ seen the list and said yes.
   holds otherwise, with `this merge keeps another version than <commit> … has of: <files>`. Read
   that line as work that merging the pull request would undo.
 - A commit that changes a file Jig installed, or `.ai/manifest`, cannot be accepted: a later
-  upgrade would take that file for one you had modified. Put the file back, or review and merge the
-  pull request yourself. Where your base branch changed the file and you merged the base into the
-  upgrade's branch, keep that change and merge the pull request yourself. `AGENTS.md` and your runtime's settings files can be changed.
-  A change made between two runs of Jig on the same branch is not refused, only listed with the file it
-  changed, so look for Jig's own files in the list.
+  upgrade would take that file for one you had modified. That holds for a change made before a later
+  run of Jig on the branch too, since that run kept your version. The refusal asks you to put the
+  file back only where doing so ends in a merge: the branch here and on origin are not diverged,
+  Jig's commits on it follow one another, no later run changed the file, and your base branch has no
+  commit changing it since Jig cut the upgrade. After a later run it names the
+  `git checkout <sha> -- <files>` to run on the upgrade's branch before you commit and push; with
+  one commit of Jig's it says `Put them back as <sha> has them`. In every other case review and merge
+  the pull request yourself; putting a file back there could undo your base branch's change or Jig's.
+  `AGENTS.md` and your runtime's settings files can be changed.
 - The branch here must be absent or the same commit as origin's. Otherwise the run names the git
-  command that makes it so, and publishes nothing for you.
+  command that makes it so, unless the joined branch would be refused, and publishes nothing for you.
 - The flag is refused, not ignored, where it cannot apply: under `upgrade.merge: human`, in link
   mode, where the upgrade works in your checkout, with `--dry-run`, when no upgrade branch of this
   version waits, and when its pull request is closed, merged or the forge does not answer. When your
@@ -485,6 +489,14 @@ of the version that was current then, and stays on it: `jig upgrade` reports tho
 conflicts and leaves them, and once that version is removed they name nothing. To move the project
 to the current version, delete the links `jig upgrade --dry-run` reports, then run
 `jig init --link` in the project again.
+
+The version in `.ai/manifest` follows the checkout `.ai/scripts` leads to, since those are the scripts
+the project runs. While `.ai/scripts` leads elsewhere than the checkout `jig upgrade` is run from, the
+manifest keeps its old version. Where the run records that checkout as the source, it ends with a line
+that starts `version: the manifest still says`: move `.ai/scripts` away and run the command that line
+names. Where it linked nothing from that checkout, the project stays installed from the old one, and the
+run says so while that one is still there. A skill or a template that leads elsewhere is reported as a conflict and does not hold the
+version back.
 
 Coming from 0.51.2 with its own `jig self-update` (Jig UI's "Update Jig" runs it), the folder
 `~/.local/share/jig` stays where it is and moves to the new release in place. Where the computer has

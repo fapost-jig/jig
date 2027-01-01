@@ -3,7 +3,7 @@
 
 import type { Ctx } from "../context.ts";
 import { today } from "../clock.ts";
-import { globalSource, manifestHeader } from "../storage/adapters.ts";
+import { globalSource, hookRecordLines, manifestHeader } from "../storage/adapters.ts";
 import { byteCompare } from "../storage/bytes.ts";
 import * as fsi from "../storage/install.ts";
 import { fromGitBash, paths } from "../os/paths.ts";
@@ -69,15 +69,7 @@ export interface ManifestHead {
 /** Every `hook.*` line of the manifest's header, in the order written: the records of the hooks Jig connected. */
 export function manifestHookLines(ctx: Pick<Ctx, "root">): Array<[string, string]> {
   const t = fsi.readText(manifestFile(ctx.root));
-  const out: Array<[string, string]> = [];
-  if (t === undefined) return out;
-  for (const raw of t.split("\n")) {
-    const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
-    if (line === "---") break;
-    const m = /^(hook\.[^:\s]+):[ ]?(.*)$/.exec(line);
-    if (m !== null) out.push([m[1] as string, m[2] as string]);
-  }
-  return out;
+  return t === undefined ? [] : hookRecordLines(t);
 }
 
 /**
