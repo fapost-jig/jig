@@ -7,7 +7,7 @@ paths:
   - "skills/**"
   - schemas/state.md
 summary: "The test a new mandatory record has to pass before a stage may demand it: computed, written by someone other than whom it binds, or refutable by the machine — otherwise it decays into a form to fill."
-reviewed_at: 2026-09-24
+reviewed_at: 2027-01-01
 ---
 # Records the process requires
 
@@ -24,7 +24,7 @@ section a document must carry — this is the test it has to pass first.
 
 | Rule | Rationale |
 |---|---|
-| A record written by the actor it constrains buys nothing it did not already have. Give it a second author, or compute it. | The review findings ledger works for this reason: the finding is entered by the reviewer and blocks the author, so a claim has to survive somebody who did not make it (adr-20260921-review-findings-block-completion). Asymmetry of authorship is what the ledger is, not a detail of it. |
+| A record written by the actor it constrains buys nothing it did not already have. Give it a second author, or compute it. | The review findings ledger works for this reason: the finding is entered by the reviewer and blocks the author, so a claim has to survive somebody who did not make it (adr-20260921-review-findings-block-completion). An `after-merge` entry is the fixing agent's own and blocks nothing: it is a note for whoever changes the file next. Asymmetry of authorship is what the ledger is, not a detail of it. |
 | Prefer a record that is derived over one that is filled in. A derived record cannot be answered mechanically, because it is not answered at all. | The review receipt is a hash of the task's own change, the knowledge resolved for it, the design and the findings — nobody fills it, `jig task receipt` computes it, and it goes stale on its own the moment one of them moves (adr-20260921-review-receipt-pins-what-was-reviewed). No discipline sustains it, so none can lapse. |
 | A list an agent can match against will be matched instead of reasoned about. Do not create one, and do not let an illustration turn back into one. | The classification rubric listed concrete signals under each abstract class heading, and the agent matched the list because matching is cheaper than reasoning about the heading; work no list named fell to a lower class. ADR-0009's amendment of 2026-09-24 put the risk test in front and demoted the lists to open examples, with an explicit constraint against turning them back. A mandatory field whose answer has an obvious default is the same object one level down. |
 | Where a class or a judgement can be contradicted by a fact in the diff, let the machine raise the contradiction at the completion gates, where the diff exists. Do not ask the author to attest to it at the start, where it does not. | A class is chosen in `jig task new`, before there is anything to check; by `status ready`, `knowledge_consolidated true` and `task ship` the change exists and `scripts/lib/task.sh` already refuses on facts it can read. Re-classification mid-route is normal and cheap — change the class, say so, continue on the new route — so a machine's only useful output here is "re-classify", not a record the author swore to earlier. |

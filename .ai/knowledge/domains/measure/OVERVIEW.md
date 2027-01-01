@@ -13,7 +13,7 @@ paths:
   - next/ts/src/core/housekeeping/ci-runs.ts
   - "next/ts/src/core/monitor/**"
   - next/ts/src/cli/monitor.ts
-reviewed_at: 2026-12-26
+reviewed_at: 2027-01-01
 ---
 # Measure
 
@@ -56,8 +56,8 @@ to be measurements.
   change size in the workspace for the day the branch is gone. The `stage` row of the `start` stretch also carries `context_start` and `context_start_source`
   (`startContext`, `core/metrics/transcripts.ts`). Rows are keyed (task; task, stage, from, to; task, finding id), so a
   retried purge replaces instead of repeating. Tables for the metrics still to come (`review_round`, `ship`, `ci_run`,
-  `verify_run`, `tool_failure`, `context_given`, `defect_link`) hold keys only; their tasks add columns by a migration
-  numbered by `PRAGMA user_version`, and `event` keeps a fact with no table. Every `jig verify` run of a checkout with one
+  `verify_run`, `tool_failure`, `context_given`) hold keys only; their tasks add columns by a migration
+  numbered by `PRAGMA user_version`; `defect_link` stays empty (adr-20270101-a-bug-after-merge-is-traced-by-the-agent), and `event` keeps a fact with no table. Every `jig verify` run of a checkout with one
   current task is such an event, of kind `verify_run` (`core/metrics/verify-runs.ts`, called by `cli/run.ts` once the run has
   given the clone back), read by `verifyOf` and by `jig monitor` until a migration gives the `verify_run` table its columns.
 - Recording the project's whole spend by UTC day and model (`core/metrics/spend.ts`, called by housekeeping outside

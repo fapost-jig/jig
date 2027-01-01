@@ -221,6 +221,10 @@ task's scope, and it writes the reason down; the pull request lists every findin
 reason. A triage task an older Jig filed stays an ordinary task: close it with
 `jig task set <task-id>-findings status consolidated`.
 
+When a task was filed to fix a bug in code already merged, the agent writes that bug down too, with the
+commit and the task it came from when it can show them, and closes the entry itself once the test that
+reproduces the bug passes. A T0 task and the findings sweep do not record one.
+
 ### The findings sweep
 
 Jig files that one task itself. When [housekeeping](/configuration#when-housekeeping-runs) finds ten deferred findings of finished tasks,

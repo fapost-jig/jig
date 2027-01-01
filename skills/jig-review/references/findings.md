@@ -110,6 +110,32 @@ record; the way out is then a re-review.
 
 It changes only this receipt, on this machine. It approves nothing and resolves no thread on the forge.
 
+## A bug found after the merge
+
+For the bug a task was filed to fix, in code already in the base. Record it once its cause is proven;
+`jig context` can then name it to whoever changes the file next. Not for a finding a review already
+recorded (a deferred one, a sweep's).
+
+1. **Find the commit**, before the fix is committed. `git blame -w -M -L <from>,<to> HEAD -- <file>` gives a
+   candidate, never the answer: the last commit to touch a line is often a move, a rewrite or a neighbour's
+   change. Read it, and search with `git log --oneline -S "<faulty code>" HEAD`, until you can say how that
+   commit brought the mistake in. Where it only moved or rewrote the code, look at what it replaced
+   (`git show <commit>~1:<old file>`) and search for that. Where the line is old and was right, search for what
+   changed around it.
+2. **Name its task.** In `git log --merges --ancestry-path --reverse --format="%h %s" <commit>..HEAD` take the
+   first merge of a task branch (near the top; the task is what follows `task/`), not one into it.
+   `git log --oneline -1 <merge>~1..<commit>` must print a line: if it prints nothing, that merge did not bring
+   the commit. With no such merge, give the pull request number of the merge that passes this check or of the
+   commit's own subject; else the commit alone.
+3. **Record it**, always as P2: it is not a defect of your change, so the severity table and "cheap" above do
+   not apply. Keep the summary within 160 characters:
+   `jig task finding add <id> --severity P2 --where <path:line> --summary "<what was wrong>; introduced by <commit> (<task or pull request>)" --found-by after-merge`
+   End it with `; source unknown` when you cannot show the commit: a wrong name is worse than none.
+4. **Close it** when the test that reproduces the bug passes, before the review and the ship:
+   `jig task finding set <id> <F-id> closed`. Left open, the ship lists it as deferred. If a receipt is
+   already signed, set it `fixed` and close it with `jig task receipt <id> --fixes <F-id> --evidence "<what ran green>"`.
+   A review that finds the bug still there records a new P0 or P1: this entry is no reason to skip it.
+
 ## Who moves a finding
 
 - **Review records** every P0 and P1, and up to 5 P2s and P3s, as `open`.

@@ -28,6 +28,8 @@ points the knowledge names.
 
 - **Cause.** For a defect: what actually produces the behaviour, proven by reading the
   code path or by a failing test. Not a guess that fits the symptom.
+  When the faulty code is already in the base, find the commit that brought the mistake in and record it:
+  [a bug found after the merge](../jig-review/references/findings.md#a-bug-found-after-the-merge).
 - **Blast radius.** Which components, contracts and data the change touches. Name them.
 - **Constraints.** Which invariants in `RULES.md`, accepted ADRs and conventions bind
   this change. Quote the one that binds hardest.
@@ -38,8 +40,8 @@ points the knowledge names.
 - **What can break.** Ask the [likely findings](../jig-task/references/likely-findings.md) questions
   of the change and name each real risk with the test that will show it, in the table
   [requirements guidance](../jig-task/references/requirements-and-planning.md) places.
-  `finding:` lines of `jig context resolve --files <files you expect to touch>` name what review found
-  before in those files: each is a risk for the table. When the change adds a state, build its
+  `finding:` lines of `jig context resolve --files <files you expect to touch>` name what review
+  found before in those files, or a bug found after a merge: each is a risk for the table. When the change adds a state, build its
   [transition table](../jig-task/references/likely-findings.md#a-new-state-the-transition-table)
   first; its rows that break are risks for the table.
   On the staging flow, `jig context resolve --task <id> --stage analyze --files <files you expect to change>`
