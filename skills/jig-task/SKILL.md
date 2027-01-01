@@ -163,7 +163,8 @@ around it. Ask the user which road: pause the task that owns them
 (`jig task pause <owner> --stash`), or start this one in a worktree, as above. When the
 refusal names `jig spec ship <id>` instead, the dirty tree is a spec `jig-idea` left
 mid-session, not another task's work — run it and try again; there is no question here for
-the user, Jig already answered it.
+the user, Jig already answered it. With `--on-branch`, changes that are the round's own fixes are
+never committed first: do what the refusal says (stash under the task's id, take, pop).
 
 Either way it prints a path and leaves this checkout alone. From then on the task is worked on from
 that path only. If your runtime can switch this session into an existing worktree, switch
