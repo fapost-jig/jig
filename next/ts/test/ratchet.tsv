@@ -82,7 +82,6 @@ test/hk-branch-forge-ci.test.ts	1	dispatcher
 test/hk-branch-log.test.ts	5	dispatcher
 test/hk-branch-staging.test.ts	7	dispatcher
 test/hk-branch-sweep.test.ts	14	dispatcher
-test/hk-branch-upgrade.test.ts	23	dispatcher
 test/hk-policy-ancestry.test.ts	17	dispatcher
 test/hk-policy-lock.test.ts	6	dispatcher
 test/hk-policy-run.test.ts	26	dispatcher
@@ -284,7 +283,6 @@ test/task-ship-levels.test.ts	6	dispatcher
 test/task-ship-merge.test.ts	6	dispatcher
 test/task-ship-release.test.ts	1	dispatcher
 test/task-ship-staging.test.ts	7	dispatcher
-test/task-signoff.test.ts	12	dispatcher
 test/task-staging-close.test.ts	15	dispatcher
 test/task-staging-flow.test.ts	9	dispatcher
 test/task-staging-level.test.ts	9	dispatcher
@@ -304,7 +302,6 @@ test/upgrade-section.test.ts	7	dispatcher
 test/upgrade-ship.test.ts	2	dispatcher
 test/upgrade-source.test.ts	8	dispatcher
 test/upgrade-stack.test.ts	7	dispatcher
-test/upgrade-unit.test.ts	12	dispatcher
 test/upgrade-unreleased.test.ts	8	dispatcher
 test/upgrade-unreleased.test.ts	8	executor
 test/upgrade.test.ts	9	dispatcher
@@ -344,12 +341,10 @@ test/version-json.test.ts	10	dispatcher
 test/version-source.test.ts	10	dispatcher
 test/version-source.test.ts	10	executor
 test/version.test.ts	9	executor
-test/writes-branch.test.ts	8	dispatcher
 test/writes-holdoff.test.ts	14	dispatcher
 test/writes-leftover-tree.test.ts	4	dispatcher
 test/writes-level.test.ts	9	dispatcher
 test/writes-list.test.ts	5	dispatcher
-test/writes-merged-pr.test.ts	8	dispatcher
 test/writes-origin-branch.test.ts	17	dispatcher
 test/writes-person-commit.test.ts	7	dispatcher
 test/writes-ship-landed.test.ts	5	dispatcher

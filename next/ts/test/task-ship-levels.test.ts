@@ -1,6 +1,6 @@
 // What `jig task ship` does with a draft at `agent.git: merge` on GitHub: a pull request already open is made a draft, or made ready
 // and merged; an unfinished task ships as a draft; a draft is never merged; and the merge is left to the human when there is no
-// forge. The level `pr` is ship-send.test.ts, the refusal of a blocking finding and of a stale review task-signoff and
+// forge. The level `pr` is ship-send.test.ts, the refusal of a blocking finding and of a stale review signoff-gate and
 // receipt-gates-ship (.test.ts). Moved from v0.51.2:tests/task.t.sh (task bash-tests-to-ts-3); the forge is the fake of
 // task-prdo-helpers.ts. The behaviour rests on adr-20260922-unattended-runs-ask-nothing-and-merge-on-green-ci (the merge level) and
 // ADR-0030 (the knowledge decision).
