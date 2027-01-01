@@ -1,14 +1,14 @@
-// Shared by task-prdo, task-reviewers, task-land-staging, task-ship-staging and task-ship-release (.test.ts): the project of the staging flow with a bare origin on disk, and
-// a fake GitHub and GitLab with the answers of the bash tests' `gh` and `glab` stubs (mship_stub_gh, mship_stub_glab of
-// tests/task.t.sh), written as fields a test sets. The forge is a table of rules (task-helpers.ts); every call it gets is
-// recorded, as the stubs' gh.log and glab.log were.
+// Shared by task-reviewers, task-land-staging, task-ship-release and other files of the old kind: the project of the
+// staging flow with a bare origin on disk, and a fake GitHub and GitLab with the answers of the bash tests' `gh` and `glab`
+// stubs (mship_stub_gh, mship_stub_glab of tests/task.t.sh), written as fields a test sets. The forge is a table of rules
+// (task-helpers.ts); every call it gets is recorded, as the stubs' gh.log and glab.log were.
 
 import fs from "node:fs";
 import path from "node:path";
 import { Stub, installPrograms, programsDir } from "./forge-stub.ts";
 import { forge, git, jig, localConfig, ok, taskProject, writeFile } from "./task-helpers.ts";
 import type { Forge, Result } from "./task-helpers.ts";
-import { portPath, tmpDir } from "./helpers.ts";
+import { tmpDir } from "./helpers.ts";
 
 // The fake forge lives in forge-stub.ts, which the tests of the new kind use too; the files that take it from here go on working.
 export { Stub, installPrograms, programsDir };
@@ -88,91 +88,6 @@ export class Ship {
   stageChange(): void {
     writeFile(this.dir, "ship.txt", "ship change\n");
     this.git("add", "ship.txt");
-  }
-
-  /** A commit of another task on origin's staging branch, writing `file`, made from a clone of its own. */
-  stagingCommit(file: string, text: string): void {
-    const other = this.cloneOrigin();
-    git(other, "checkout", "-q", "staging");
-    fs.writeFileSync(path.join(other, file), `${text}\n`);
-    git(other, "add", file);
-    git(other, "commit", "-q", "-m", `staging: another task's ${file}`);
-    git(other, "push", "-q", "origin", "staging");
-    fs.rmSync(other, { recursive: true, force: true });
-  }
-
-  /** `<branch>`, pushed, landed on origin's staging branch the way Jig lands: a merge commit made from a clone of its own. */
-  landOnStaging(branch: string): void {
-    const other = this.cloneOrigin();
-    git(other, "checkout", "-q", "staging");
-    git(other, "merge", "-q", "--no-ff", "--no-edit", `origin/${branch}`);
-    git(other, "push", "-q", "origin", "staging");
-    fs.rmSync(other, { recursive: true, force: true });
-    this.git("fetch", "-q", "origin");
-  }
-
-  private cloneOrigin(): string {
-    const other = fs.mkdtempSync(path.join(path.dirname(this.origin), "other-"));
-    git(other, "clone", "-q", this.origin, ".");
-    return other;
-  }
-
-  /** A branch cut from main with one commit writing `file`, pushed; the index of the task branch left untouched. */
-  depBranch(name: string, file: string, from = "main"): void {
-    this.git("branch", "-q", name, from);
-    this.onBranch(name, (wt) => {
-      fs.mkdirSync(path.dirname(path.join(wt, file)), { recursive: true });
-      fs.writeFileSync(path.join(wt, file), `${name}\n`);
-      git(wt, "add", file);
-      git(wt, "commit", "-q", "-m", `${name}: ${file}`);
-    });
-    this.git("push", "-q", "origin", name);
-  }
-
-  /** Run `fn` in a temporary worktree of `branch`, removed after. */
-  onBranch(branch: string, fn: (wt: string) => void): void {
-    this.withWorktree({ from: branch }, fn);
-  }
-
-  /** Run `fn` in a temporary worktree of `from` (on a new branch `newBranch` when given), removed after. */
-  withWorktree(o: { from: string; newBranch?: string }, fn: (wt: string) => void): void {
-    const wt = fs.mkdtempSync(path.join(path.dirname(this.origin), "wt-"));
-    fs.rmSync(wt, { recursive: true, force: true });
-    this.git("worktree", "add", "-q", ...(o.newBranch === undefined ? [] : ["-b", o.newBranch]), wt, o.from);
-    try {
-      fn(wt);
-    } finally {
-      this.git("worktree", "remove", "--force", wt);
-    }
-  }
-
-  /** `<task>` cut from main with `<branch>` merged into it, pushed. */
-  taskMerging(task: string, branch: string): void {
-    this.git("branch", "-q", task, "main");
-    this.onBranch(task, (wt) => git(wt, "merge", "-q", "--no-ff", "--no-edit", branch));
-    this.git("push", "-q", "origin", task);
-  }
-
-  /** The temporary tree a direct merge of T-1 is made in, in the form the port prints a path (`/` on Windows too). */
-  landTree(): string {
-    return portPath(`${path.dirname(this.dir)}/${path.basename(this.dir)}.worktrees/.land-T-1`);
-  }
-
-  /** `sland_resolve`: resolve the conflict in the temporary tree and write the agent's note beside the project. */
-  resolve(): string {
-    const tree = this.landTree();
-    fs.writeFileSync(path.join(tree, "ship.txt"), "ship change\nstaging change\n");
-    git(tree, "add", "ship.txt");
-    const note = `${this.dir}.note`;
-    fs.writeFileSync(note, "Kept both lines of ship.txt: the task's and staging's.\n");
-    return note;
-  }
-
-  /** `sland_conflict_setup`: the pull request approved and reported conflicting, and staging writing ship.txt otherwise. */
-  conflict(): void {
-    this.stub.review = "APPROVED|APPROVED";
-    this.stub.mergeable = "CONFLICTING";
-    this.stagingCommit("ship.txt", "staging change");
   }
 }
 

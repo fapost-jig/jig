@@ -4,7 +4,7 @@
 // Moved from v0.51.2:tests/task.t.sh (task bash-tests-to-ts-3). The behaviour rests on
 // adr-20260921-agent-git-rights-are-a-local-setting (amended 2026-10-08), adr-20260922-unattended-runs-ask-nothing-and-
 // merge-on-green-ci; the forge is the fake of task-prdo-helpers.ts. The same keys on the staging flow are in
-// task-staging-level.test.ts.
+// staging-level*.test.ts.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";

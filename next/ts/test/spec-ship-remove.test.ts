@@ -1,6 +1,6 @@
 // `jig spec ship` of a spec that is gone (`spec close`): the level that gates every mode, and the removal committed on
 // `close/<id>`, pushed, and opened as a pull request into main. Moved from v0.51.2 tests/spec.t.sh (task
-// bash-tests-to-ts-4); the declare, epic and final modes are in spec-ship-declare, -epic, -final and -merge.
+// bash-tests-to-ts-4); the declare and epic modes are in spec-ship-declare and -epic, the final one in -epic and spec-final-*.test.ts.
 
 import assert from "node:assert/strict";
 import fs from "node:fs";
