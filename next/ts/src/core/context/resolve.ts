@@ -3,11 +3,12 @@
 // with `--catalog` the ones on offer,
 // what staging already changed in the task's files (core/staging/files.ts), the task's workspace, its linked documents and
 // its place in the queue. A named task entering a named stage honours a pause asked of it first, and exits 4; one that is
-// entered is marked for the task's metrics.
+// entered is marked for the task's metrics, and what it was named to read is recorded.
 
 import { nowUtc } from "../clock.ts";
 import type { JigCtx, Output } from "../context.ts";
 import { exemplarLines, exemplarsOf, list, readPath, scalar } from "../knowledge/docs.ts";
+import { documentsGiven, givenLine, recordsGiven } from "../metrics/context-given.ts";
 import { markStage } from "../metrics/marks.ts";
 import { pauseRequest } from "../queue/read.ts";
 import { byteCompare } from "../storage/bytes.ts";
@@ -162,14 +163,25 @@ async function honourPause(ctx: JigCtx, id: string, stage: string, out: Output):
   return true;
 }
 
+/** The record of what this call named to be read, when it counts for the task's metrics. Never throws. */
+function given(ctx: JigCtx, task: string, stage: string, named: readonly string[]) {
+  try {
+    return /^[A-Za-z0-9._-]+$/.test(stage) && recordsGiven(ctx, task) ? givenLine(task, stage, documentsGiven(ctx, named)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** `ctx_resolve`, after the selectors are read. Returns the exit status: 4 when the task was paused. */
 export async function resolveContext(ctx: JigCtx, s: Selectors, out: Output): Promise<number> {
   if (s.taskNamed && s.stage !== "" && (await honourPause(ctx, s.task, s.stage, out))) return 4;
 
   const required = await requiredRows(ctx, s, out);
   let text = "";
-  for (const g of globalPaths(ctx)) text += `${pad10("global:")} ${g}\n`;
-  for (const r of readRows(ctx, required)) text += `${pad10("required:")} ${r.path}  (${r.reason})\n`;
+  const globals = globalPaths(ctx);
+  const rows = readRows(ctx, required);
+  for (const g of globals) text += `${pad10("global:")} ${g}\n`;
+  for (const r of rows) text += `${pad10("required:")} ${r.path}  (${r.reason})\n`;
   text += exemplarLines(ctx, exemplarSources(ctx, required));
   if (s.catalog) {
     for (const line of catalogRows(ctx, s, required)) {
@@ -183,8 +195,9 @@ export async function resolveContext(ctx: JigCtx, s: Selectors, out: Output): Pr
   text += await linkedLines(ctx, s.task);
   if (s.task !== "") text += queueLines(ctx, s.task);
   out.out(text);
-  // The entry of a stage is the mark of a task with no run (core/metrics/marks.ts); it adds nothing to what was printed.
-  if (s.taskNamed && s.stage !== "") await markStage(ctx, s.task, s.stage, (t) => out.err(t));
+  // The entry of a stage is the mark of a task with no run (core/metrics/marks.ts), and what was named to be read is kept
+  // for its metrics, run or no run (core/metrics/context-given.ts); neither adds anything to what was printed.
+  if (s.taskNamed && s.stage !== "") await markStage(ctx, s.task, s.stage, (t) => out.err(t), given(ctx, s.task, s.stage, [...globals, ...rows.map((r) => r.path)]));
   return 0;
 }
 

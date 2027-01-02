@@ -1,12 +1,12 @@
 // What a task's transcripts say of one stretch of its work, worked out when the stretch is captured and kept on its `stage` row, so that
-// `jig metrics` never opens a transcript: the session that closed it, how many subagents worked in it, the calls its agents made and how many
+// `jig metrics` never opens a transcript: the session that closed it, how many subagents worked in it and what each started with (agents.ts), the calls its agents made and how many
 // failed, each model's file edits and how many repeated a failed one, and how its time divides between the agent, a person who was asked and a wait for CI. Nothing here throws; what is not known is
 // null, and the row's `tokens_source` says why.
 
 import type { Ctx } from "../context.ts";
-import { readText } from "../storage/files.ts";
+import { agentFacts } from "./agents.ts";
 import { mtimeMs } from "../storage/taskfiles.ts";
-import { blocks, claudeSession, isObj, isSubagentFile, ownedFiles, ownedTokens, parse } from "./transcripts.ts";
+import { blocks, claudeSession, isObj, isSubagentFile, ownedFiles, ownedTokens, ownText, parse } from "./transcripts.ts";
 import type { Owned, RootKind, TokenQuery, TokenResult } from "./transcripts.ts";
 
 export const SPLIT_SOURCE =
@@ -29,7 +29,7 @@ export function activityWhy(line: Readonly<Record<string, unknown>>, key: string
 /** The Bash commands that wait for CI. */
 const CI_COMMAND = /\b(task ship|run watch|pr checks)\b/;
 
-const NULLS: Fields = { session: null, subagents: null, tool_calls: null, tool_errors: null, edits: null, agent_seconds: null, person_seconds: null, ci_seconds: null, split_source: null };
+const NULLS: Fields = { session: null, subagents: null, tool_calls: null, tool_errors: null, edits: null, agents: null, agent_seconds: null, person_seconds: null, ci_seconds: null, split_source: null };
 
 /** The effort fields: the process's own, whatever the transcripts say. */
 function effortFields(env: Ctx["env"]): Fields {
@@ -128,7 +128,7 @@ function tally(files: readonly string[], q: { from: number; to: number }, calls:
     const waits = new Map<string, number>();
     const results = new Map<string, number>();
     let before = Number.NaN;
-    for (const raw of (readText(file) ?? "").split("\n")) {
+    for (const raw of ownText(file).split("\n")) {
       const at = stamped(raw);
       const inside = at >= q.from && at < q.to;
       if (inside) t.active = true;
@@ -191,6 +191,7 @@ export function activityFields(ctx: Pick<Ctx, "env">, q: TokenQuery, seconds: nu
       tool_calls: Object.fromEntries([...calls.entries()].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))),
       tool_errors: got.errors,
       edits: editsOf(edits),
+      agents: agentFacts(own.files, q),
       agent_seconds: Math.max(0, seconds - person - ci),
       person_seconds: person,
       ci_seconds: ci,

@@ -5,7 +5,7 @@
 import type { TokenRow } from "./transcripts.ts";
 
 /** The day the table below was taken from the price list. */
-export const PRICES_AS_OF = "2026-11-03";
+export const PRICES_AS_OF = "2027-01-02";
 /** What `cost_usd` is, said in the output. */
 export const COST_BASIS = "anthropic-api-list-price";
 
@@ -29,11 +29,13 @@ const TABLE: Readonly<Record<string, Price>> = {
   "fable-5-1": p(10, 50, 0.25),
   "mythos-5-1": p(10, 50, 0.25),
   "fable-5": p(10, 50, 1.0),
+  "opus-5-6": p(4, 20, 0.2),
   "opus-5-5": p(4, 20, 0.2),
   "opus-5": p(5, 25),
   "opus-4-8": p(5, 25),
   "opus-4-7": p(5, 25),
   "opus-4-6": p(5, 25),
+  "sonnet-5-6": p(2, 10, 0.1),
   "sonnet-5-5": p(2, 10, 0.1),
   "sonnet-5": p(2, 10),
   "sonnet-4-6": p(3, 15),

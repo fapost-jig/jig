@@ -345,6 +345,20 @@ repeated a failed one (`jig metrics` compares models within a stage by them, and
 waiting for a person and waiting for CI, and the effort the session ran at (`CLAUDE_EFFORT`). Each refused `jig task` command is
 counted by its failure code, so `jig metrics` shows which refusals a task ran into.
 
+Two more figures say how much context the work carried. A `jig context resolve --task <id> --stage <stage>` records the documents it
+named to be read and their sizes, with autopilot or without (a resolve makes the database when it is missing); it changes nothing the
+command prints, and a database that cannot be written costs one line on stderr. The documents the first-edit hook names are not
+counted. At the end of a stretch Jig also keeps, for each subagent of the task (Claude Code), its type, how many tokens its first
+request carried, its requests, and how much of that start they read again from the cache: only types, models, sizes and counts,
+never a transcript's text. The main thread is left out, since its first request carries the whole conversation before the task.
+`jig metrics` sums both:
+
+```text
+context given at implement: 1 task(s), median 4 documents, 96 KB
+context given at review: 1 task(s), median 4 documents, 96 KB
+agents general-purpose: 1 started, median start 79k tokens, start re-read 238k tokens, $0.02
+```
+
 The project's whole spend is recorded apart from the tasks. Each housekeeping run (not `--dry-run`) reads Claude Code's
 transcripts in the folders of this project only, under `~/.claude/projects/` (or `CLAUDE_CONFIG_DIR`): the folder of the main
 checkout, of each worktree Git lists, of each task's worktree and of every directory Git tracks inside them, matched by exact
