@@ -9,6 +9,7 @@ domains:
   - context
 paths:
   - schemas/state.md
+  - next/ts/src/core/task/ship.ts
 summary: Why every task records its own base branch, why bases resolve origin first, and why work merged elsewhere is flagged wrong-base rather than merged.
 reviewed_at: 2027-01-01
 ---

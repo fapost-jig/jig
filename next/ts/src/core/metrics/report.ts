@@ -430,7 +430,8 @@ function shape(r: Row): Out {
   Object.assign(missing, after.missing);
   const findings = findingsOut(f["findings"], r.findings);
   const implement = implementModel(r.stages);
-  const firstRound = firstReviewFindings(f["review_rounds"], r.stages, findings["items"] as Fields[]);
+  // A ledger that could not be read is no clean first round.
+  const firstRound = typeof missing["findings"] === "string" ? { value: null, why: missing["findings"] } : firstReviewFindings(f["review_rounds"], r.stages, findings["items"] as Fields[]);
   if (implement.why !== null) missing["implement_model"] = implement.why;
   if (firstRound.why !== null) missing["first_review_findings"] = firstRound.why;
   if (r.given === null) missing["context_given"] = "no jig context resolve of a stage was recorded for the task";
@@ -721,7 +722,7 @@ export function metricsText(data: Fields): string {
         `review rounds ${dash(t["review_rounds"] as number | null, String)}`,
         typeof external["reviews"] === "number" ? `external reviews ${external["reviews"]} (${external["rounds"] as number} rounds)` : "external reviews -",
         typeof ci["runs"] === "number" ? `ci ${ci["runs"]} runs, ${ci["reruns"] as number} reruns, ${ci["red_runs"] as number} red` : "ci -",
-        `findings P0-P2 ${blocking}`,
+        typeof asObj(t["missing"])["findings"] === "string" ? "findings -" : `findings P0-P2 ${blocking}`,
         verify === undefined ? "verify -" : `verify ${verify["runs"] as number} (red ${verify["red"] as number}, ${hours(verify["seconds"] as number)})`,
         ...(run === undefined ? [] : [`runner ${typeof run["runner"] === "string" ? run["runner"] : "-"}`]),
         ...(pickups > 0 ? [`picked up ${pickups}`] : []),

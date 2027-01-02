@@ -3,7 +3,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { paths } from "../os/paths.ts";
-import { readText } from "../storage/taskfiles.ts";
+import { readTextIfThere } from "../storage/taskfiles.ts";
 import { workspaceDir } from "../task/read.ts";
 
 /** Who can find a finding: the words `jig task finding add --found-by` takes, and the keys of `jig metrics --json`'s `findings.by_finder` besides `unknown`. */
@@ -27,7 +27,25 @@ export interface LedgerLine {
 
 /** The findings ledger: `F<n>`, severity, status, where, summary, date, reason, finder, round per line. A short row has empty fields. */
 export function readLedger(ctx: Pick<JigCtx, "root">, id: string): LedgerLine[] {
-  const text = readText(paths.join(workspaceDir(ctx, id), "findings"));
+  try {
+    return mustReadLedger(ctx, id);
+  } catch {
+    return [];
+  }
+}
+
+/** What a refusal over an unreadable ledger tells the person to do. */
+export const LEDGER_WAY_OUT = "make the file readable, then run the command again";
+
+/** The ledger's file and why it could not be read. Node ends its message with the call and the absolute path: both are dropped. */
+export function unreadLedger(id: string, e: unknown): string {
+  const why = (e instanceof Error ? e.message : String(e)).replace(/, \w+( '.*')?$/, "");
+  return `.ai/workspace/tasks/${id}/findings: ${why}`;
+}
+
+/** `readLedger` that throws for a ledger it cannot read, instead of giving it as one with no findings. */
+export function mustReadLedger(ctx: Pick<JigCtx, "root">, id: string): LedgerLine[] {
+  const text = readTextIfThere(paths.join(workspaceDir(ctx, id), "findings"));
   if (text === undefined) return [];
   return text
     .split("\n")

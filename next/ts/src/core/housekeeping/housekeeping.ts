@@ -12,6 +12,7 @@ import { JigError, die } from "../errors.ts";
 import { git, ownPid, text } from "../exec.ts";
 import { Forge } from "../forge/forge.ts";
 import { recordTask } from "../metrics/derive.ts";
+import { mustReadLedger, unreadLedger } from "../metrics/ledger.ts";
 import { captureSpend } from "../metrics/spend.ts";
 import { trimStore } from "../metrics/store.ts";
 import { OwnTree } from "../owntree/owntree.ts";
@@ -500,6 +501,20 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
     }
     if (flags.includes("needs-consolidation")) needsConsolidation = true;
 
+    // A purged task's findings leave with its workspace unless the store takes them from the ledger. One that cannot be
+    // read keeps the task, and this is decided before anything of it is retired (convention-not-read-is-not-empty).
+    let ledgerKept = false;
+    if (action === "purge") {
+      try {
+        mustReadLedger(ctx, tid);
+      } catch (e) {
+        ledgerKept = true;
+        action = "preserve";
+        flags = flags !== "" ? `${flags},findings-unreadable` : "findings-unreadable";
+        o.err(`jig: warning: housekeeping: ${tid} is kept, so that its findings are not lost: ${unreadLedger(tid, e)}; make the file readable, and the next run removes the task\n`);
+      }
+    }
+
     const say: WorktreeSay = { line: "", note: "" };
     let retire = action === "purge";
     let reason = "";
@@ -519,7 +534,7 @@ async function run(ctx: JigCtx, dry: boolean, verbose: boolean, o: HkOut, locked
         }
       }
     }
-    if (st === "consolidated" && remote.state === "merged") retire = true;
+    if (st === "consolidated" && remote.state === "merged" && !ledgerKept) retire = true;
     if (retire && branch !== "") {
       const wt = worktreeFor(branch, worktrees);
       if (wt !== "" && !(await worktreeRetire(ctx, dry, tid, wt, say))) {
@@ -655,6 +670,9 @@ async function record(ctx: JigCtx, w: RemoteWorld, r: RecordIn): Promise<ReportR
     group = "archived";
     note = r.wtNote;
     if (has("worktree-kept")) note = note !== "" ? `${note}, its worktree stays` : "its worktree stays";
+  } else if (has("findings-unreadable")) {
+    group = "needs";
+    note = `its findings cannot be read, make .ai/workspace/tasks/${r.tid}/findings readable`;
   } else if (has("worktree-kept")) {
     group = "needs";
     note = r.wtNote;

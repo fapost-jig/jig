@@ -10,7 +10,7 @@ import { hklogIds } from "../queue/facts.ts";
 import { decodeField, logFile } from "./log.ts";
 
 /** The flags a task's JSON reports, in the order `task list --json` asks them (`_TASK_LIST_HK_FLAGS`). */
-export const TASK_HK_FLAGS = ["needs-consolidation", "wrong-base", "abandoned?", "worktree-kept", "base-unreleased", "STALE_CANDIDATE"] as const;
+export const TASK_HK_FLAGS = ["needs-consolidation", "wrong-base", "abandoned?", "worktree-kept", "base-unreleased", "STALE_CANDIDATE", "findings-unreadable"] as const;
 
 /** `hklog_last_run_lines`: the lines of the last run, from its last `--- run` marker on (all of them without one). */
 function lastRunLines(log: string): string[] {

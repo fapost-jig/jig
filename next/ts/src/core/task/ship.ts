@@ -76,7 +76,7 @@ import {
   unverifiedNotice,
 } from "./shipsteps.ts";
 import type { Out } from "./shipsteps.ts";
-import { routeEvidenceGate, routeEvidenceMissing } from "./signoff.ts";
+import { blockingMessage, ledgerUnread, routeEvidenceGate, routeEvidenceMissing } from "./signoff.ts";
 import { taskUsage } from "./usage.ts";
 import { guard, landState, rewriteState, stateSet, warn } from "./write.ts";
 import type { Say } from "./write.ts";
@@ -1183,8 +1183,9 @@ export class Shipment {
     // The task's own gates once more, right before the merge.
     const blocking = blockingFindings(ctx, id);
     if (blocking.length > 0) {
-      out(`not merged: ${blocking.length} blocking finding(s) in the ledger\n`);
-      stillOn(ctx, id, "blocking finding(s) in the ledger", out);
+      const unread = ledgerUnread(blocking);
+      out(`not merged: ${unread ? blockingMessage(id, blocking) : `${blocking.length} blocking finding(s) in the ledger`}\n`);
+      stillOn(ctx, id, unread ? "the findings ledger cannot be read" : "blocking finding(s) in the ledger", out);
       return 0;
     }
     const receipt = await receiptGateMessage(ctx, id);

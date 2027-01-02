@@ -1,9 +1,12 @@
 ---
 name: jig-review
-description: Review a Jig task's diff against the project's knowledge, rules and conventions before it ships. Use after implementation for T2 and above, or when the user says "review", "check this change", "is this ready".
+description: Review a Jig task's diff against the project's knowledge, rules and conventions before it ships. Use after implementation for T2 and above, or when the user says "review", "check this change", "is this ready", "why did review find what we missed".
 ---
 
 # jig-review — review against the project, not against taste
+
+When the person asks why review found what the work missed, follow
+[missed findings](references/missed-findings.md) instead of the stages below.
 
 ## 1. Load what the change must satisfy
 

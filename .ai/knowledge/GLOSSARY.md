@@ -144,7 +144,7 @@ ending in a two-stage purge. Informal synonyms: cleanup, GC.
 table per kind of fact (`task`, `stage`, `usage`, `finding`, `event` written today; `review_round`, `ship`, `ci_run`,
 `verify_run`, `tool_failure`, `context_given` waiting for their metric tasks, `defect_link` left empty; verify runs and what context was
 given are kept meanwhile as `event` rows of kind `verify_run` and `context_given`), its schema numbered by
-`PRAGMA user_version` — read by `jig metrics` and `jig context` (past findings) and trimmed by Housekeeping after
+`PRAGMA user_version` — read by `jig metrics`, `jig context` (past findings) and `jig task findings` (across tasks) and trimmed by Housekeeping after
 `housekeeping.extract_ttl` (adr-20261216-task-metrics-are-captured-at-stage-ends, amendment of 2026-12-17). It
 replaced the **extract journal**, `.ai/runtime/extract.jsonl`, which older Jig builds still write and every opening
 of the store imports from where the last import stopped. It also keeps the project's whole spend by day and model

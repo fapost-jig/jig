@@ -16,15 +16,16 @@ of a week, and an edit with a type error is reported in the same turn.
 
 ## Phase 2 — Warn
 
-Goal: the reason behind each miss is recorded, and the plan and the tests catch what review used
-to. Done when: a week's findings each carry a reason, and a T2 plan is checked before code.
+Goal: the repeats among review's misses are found and answered, and the plan and the tests catch what
+review used to. Done when: a month's P0/P1 are read with one command, each repeat has a proposal or a
+task, and a T2 plan is checked before code.
 
-- [ ] `missed-findings-review` — each finding gets the reason it was missed, at consolidation; colleagues' comments and bugs after merge weigh more (after: `task-metrics` — it writes to the journal)
+- [x] `JIG-27-missed-findings-review` — on request, the serious findings of a window are read in full and each repeat gets a proposal or a task; colleagues' comments and bugs after merge come first (after: `task-metrics` — it reads the journal)
 - [x] `tests-red-first` — tests for the plan's risks are written before code, and Jig records that each failed first
 - [x] `plan-check-fresh` — a T2 plan is checked in a fresh context on a cheap model before code
 - [x] `JIG-28-exemplars-in-knowledge` — knowledge points at exemplary code in the project, and `jig context` gives it
 - [x] `JIG-33-trace-bug-to-task` — Trace a bug after merge: a fix records the task whose commit brought the mistake in, confirmed by the agent, or says "source unknown"
-- [ ] `lesson-into-jig` — A lesson's way into Jig: a gap in Jig found in a client project becomes a Jig task text with no code, paths or names, sent by the person (after: `missed-findings-review` — it finds the gap)
+- [ ] `lesson-into-jig` — A lesson's way into Jig: a gap in Jig found in a client project becomes a Jig task text with no code, paths or names, sent by the person (after: `JIG-27-missed-findings-review` — it finds the gap)
 - [x] `rules-live-in-knowledge` — a rule about how the project works lives in knowledge, never in the runtime's private memory, and knowledge wins when they differ
 - [x] `state-transition-inventory` — a change that adds a state or a way out of one lists, before code, every writer and reader of the fields that define it and what each action does to it; options name the state they add, the plan check and review check each row
 
@@ -35,7 +36,7 @@ proposals. Done when: `jig-improve` on a month of tasks gives one report whose e
 backed by repeats.
 
 - [x] `JIG-39-compaction-signal` — before the next item, a session that wrote code itself and was compacted advises a fresh one; no counter (Set aside in spec.md)
-- [ ] `rule-to-check` — a rule broken again and checkable by a machine is proposed as a check (after: `missed-findings-review` — it extends its proposals)
+- [ ] `rule-to-check` — a rule broken again and checkable by a machine is proposed as a check (after: `JIG-27-missed-findings-review` — it extends its proposals)
 - [x] `JIG-30-context-size` — the size of the knowledge `jig context` gives per stage, and the context each agent starts with and what rereading it costs; no list of rules that caught nothing (Set aside in spec.md) (after: `task-metrics` — the size is one of its metrics)
 - [x] `stuck-detection` — an agent going in circles stops early with the reason in words
 - [x] `improvement-hypotheses` — Hypotheses and verdicts: every rule, check and new step records its expected effect, judged after N tasks (after: `task-metrics` — verdicts read the numbers) — dropped (2027-01-01): the numbers are too noisy to judge one improvement (Set aside in spec.md)
@@ -46,7 +47,7 @@ backed by repeats.
 ## Waves
 
 1. `task-metrics`; `check-on-edit`; `tests-red-first`; `plan-check-fresh`; `JIG-28-exemplars-in-knowledge`; `stuck-detection`; `rules-live-in-knowledge`; `JIG-39-compaction-signal`; `state-transition-inventory`; `JIG-26-harness-evals-idea`; `JIG-33-trace-bug-to-task`
-2. `past-findings-in-context`; `missed-findings-review`; `JIG-30-context-size`; `improvement-hypotheses`
+2. `past-findings-in-context`; `JIG-27-missed-findings-review`; `JIG-30-context-size`; `improvement-hypotheses`
 3. `lesson-into-jig`; `rule-to-check`; `JIG-41-jig-bypass-signals`
 4. `jig-improve`
 

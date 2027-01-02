@@ -4,7 +4,7 @@
 import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
-import { peekFindingsAndTasks, readFindingLines, readTaskLines } from "../metrics/store.ts";
+import { STORE_REL, mustReadFindingLines, mustReadTaskLines, peekFindingsAndTasks } from "../metrics/store.ts";
 import type { JournalLine } from "../metrics/store.ts";
 import { paths } from "../os/paths.ts";
 import { byteCompare } from "../storage/bytes.ts";
@@ -167,7 +167,12 @@ export async function fileSweep(ctx: JigCtx, dry: boolean, o: { out(text: string
   try {
     const day = today(ctx.clock);
     // A dry run writes nothing: it reads an existing store as it is, and with none of this schema it has nothing to say.
-    const stored = dry ? peekFindingsAndTasks(ctx) : { findings: readFindingLines(ctx), tasks: readTaskLines(ctx) };
+    let stored;
+    try {
+      stored = dry ? peekFindingsAndTasks(ctx) : { findings: mustReadFindingLines(ctx), tasks: mustReadTaskLines(ctx) };
+    } catch (e) {
+      throw new Error(`cannot read ${STORE_REL}: ${e instanceof Error ? e.message : String(e)}`);
+    }
     if (stored === undefined) return;
     const { findings, tasks } = stored;
     const inWorkspace = new Set(

@@ -45,6 +45,9 @@ Usage: jig <command> [args]
                                  write a task document, or read one (read --json: as data)
   task finding add|set <id> ...  record a review finding and update its status
   task findings <id> [--blocking]  list findings; --blocking exits 1 while any block completion
+  task findings --since <day> | --deferred
+                                 across tasks: the serious findings whose status changed last on
+                                 the day or later, in full, or every finding left for later
   task ship <id> --message-file <f> [...]
                                  commit/push/open a pull request, up to agent.git's level
                                  (--reviewer <login|name>, repeated: request those reviews

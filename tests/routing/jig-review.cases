@@ -3,6 +3,7 @@
 + check this change against our conventions
 + is this ready to merge
 + review the diff of my task
++ why did review find what we missed
 - does this fit the architecture
 - run the tests and check it works
 - review the proposals waiting for a decision

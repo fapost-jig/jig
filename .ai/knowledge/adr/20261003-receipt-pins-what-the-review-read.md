@@ -10,6 +10,7 @@ summary: Why the review receipt pins the task's own diff, merge-base aware, and 
 paths:
   - schemas/state.md
   - "skills/jig-review/**"
+  - next/ts/src/core/task/receipt.ts
 reviewed_at: 2026-12-27
 ---
 # A review receipt pins what the review read — the task's own change and its resolved knowledge — not the whole tree

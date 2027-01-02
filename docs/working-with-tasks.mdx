@@ -321,6 +321,32 @@ jig task findings --deferred    # the deferred findings of every task in this cl
 
 `jig status` marks a task that is stopped this way with `blocking=<n>`.
 
+### Why review found what was missed
+
+After the review answers are in, ask *"why did review find what we missed?"*. The agent reads the serious findings of
+the last month, groups the ones that are the same mistake, says for each repeat what should have caught it, and proposes:
+a piece of project knowledge, which you accept or reject, or, for a gap in Jig itself, the text of a task
+for you to read and send. One task proves nothing, and nothing changes until you agree. A comment a colleague left on a
+pull request is in the findings only when somebody recorded it, so name the pull requests to read.
+
+The agent reads the findings with one command, which you can run too:
+
+```bash
+jig task findings --since 2027-01-01
+```
+
+```
+P1 open 2027-01-02 checkout-totals F1 found_by=pull-request src/total.ts:42
+  An empty cart is charged the delivery fee
+P0 open 2027-01-02 checkout-totals F2 found_by=review src/auth.ts:7
+  A signed-out user can read another user's order
+findings: 2 in 1 task(s) since 2027-01-01
+```
+
+It lists the P0 and P1 findings and, whatever their severity, those found after a merge, on a pull request or by CI,
+never a dismissed one. A finding's day is that of its last status change. It reads this clone only and changes nothing; findings of closed tasks are kept for
+`housekeeping.extract_ttl` (180 days by default).
+
 ### When the change moved after review
 
 <Accordion title="For developers: review receipts and stale reviews">

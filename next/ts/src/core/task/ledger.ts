@@ -8,16 +8,16 @@ import { die } from "../errors.ts";
 import { paths } from "../os/paths.ts";
 import { isReviewStage, lastRun, reviewRounds, stageInProgress } from "../metrics/autopilot-journal.ts";
 import { FINDERS } from "../metrics/ledger.ts";
-import { STORE_REL, readFindingLines, recordFindingOutcome, storeProblem } from "../metrics/store.ts";
+import { STORE_REL, mustReadFindingLines, recordFindingOutcome } from "../metrics/store.ts";
 import type { JournalLine } from "../metrics/store.ts";
 import { taskDir, validTaskId } from "../storage/state-read.ts";
 import { marksAfterRun, readMarks } from "../metrics/marks.ts";
 import { cfgList } from "../storage/config.ts";
-import { exists, isFile, isSymlink, readAutopilotJournal, readText, replaceTaskFile } from "../storage/taskfiles.ts";
+import { exists, isFile, isSymlink, readAutopilotJournal, readText, readTextIfThere, replaceTaskFile } from "../storage/taskfiles.ts";
 import { changeTask, warnTo } from "../storage/taskchange.ts";
 import { stdinHash } from "../git/hash.ts";
 import { blockingFindings } from "../status/world.ts";
-import { blockingMessage } from "./signoff.ts";
+import { blockingMessage, ledgerUnread } from "./signoff.ts";
 import { stateGet, usageError } from "./read.ts";
 import { receiptCurrent, receiptRepinFindings } from "./receipt.ts";
 import { taskUsage } from "./usage.ts";
@@ -159,11 +159,15 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
   }
   // A task that left the workspace has its findings in the metrics store alone.
   if (validTaskId(id) && !exists(taskDir(ctx, id)) && !isSymlink(taskDir(ctx, id))) {
-    const stored = readFindingLines(ctx).filter((l) => l["task"] === id);
-    if (stored.length > 0) return findingSetStored(ctx, stored, { id, fid, status, reason, hasReason }, err);
     // No row may be a store that gives none: that is what to say, not that the task is unknown.
-    const why = storeProblem(ctx);
-    if (why !== undefined) throw die(`task finding set: cannot read ${STORE_REL}: ${why}`);
+    let rows: JournalLine[];
+    try {
+      rows = mustReadFindingLines(ctx);
+    } catch (e) {
+      throw die(`task finding set: cannot read ${STORE_REL}: ${(e as Error).message}`);
+    }
+    const stored = rows.filter((l) => l["task"] === id);
+    if (stored.length > 0) return findingSetStored(ctx, stored, { id, fid, status, reason, hasReason }, err);
   }
   const dir = await workspaceRoot(ctx, id, "task finding set");
   const file = paths.join(dir, "findings");
@@ -179,7 +183,13 @@ async function findingSet(ctx: JigCtx, args: readonly string[], err: (t: string)
   const day = today(ctx.clock);
   const apply = (text: string): { next: string; severity: string } => findingChange(text, { fid, status, reason, hasReason, day });
   // The rules are read twice: here, so that a refusal needs no git, and again over the ledger as it is when it is written.
-  const checked = readText(file) ?? "";
+  let checked: string;
+  try {
+    checked = readTextIfThere(file) ?? "";
+  } catch (e) {
+    // Taken for empty, the ledger would answer that it has no such finding.
+    throw die(`task finding set: cannot read .ai/workspace/tasks/${id}/findings: ${(e as Error).message}`);
+  }
   const first = apply(checked);
   // A dismissed or deferred P2 or P3 leaves a current receipt current: the review it signed still stands.
   const repin = (status === "dismissed" || status === "deferred") && minorSeverity(first.severity) && (await receiptCurrent(ctx, id));
@@ -303,6 +313,7 @@ export async function deferOpenMinor(ctx: JigCtx, id: string, err: (t: string) =
 function refuseRecorded(ctx: JigCtx, id: string, cmd: string): void {
   const blocking = blockingFindings(ctx, id);
   if (blocking.length === 0) return;
+  if (ledgerUnread(blocking)) throw die(`${cmd}: nothing was committed: ${blockingMessage(id, blocking)}`);
   throw die(
     `${cmd}: a finding was recorded while this ship was being checked, and nothing was committed: ${blockingMessage(id, blocking)}. If you or a spec removal staged the index, add the fix to it (git add <path>)`,
   );

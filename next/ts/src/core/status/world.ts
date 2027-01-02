@@ -10,12 +10,13 @@
 // the lines drawn before the refusal in the plain form and drew `--html` from them; a half report is no report, so the port does not.
 // At a terminal the plain report is read back into sections (terminal.ts).
 
+import { unreadLedger } from "../metrics/ledger.ts";
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
 import { git, inOrder } from "../exec.ts";
 import { outputLines } from "../os/lines.ts";
 import { paths } from "../os/paths.ts";
-import { isFile, readDir, readText, physicalDir } from "../storage/status.ts";
+import { isFile, readDir, readText, readTextIfThere, physicalDir } from "../storage/status.ts";
 import { cfg } from "../storage/config.ts";
 import { validTaskId } from "../storage/state-read.ts";
 import { currentTask } from "../task/current.ts";
@@ -273,10 +274,19 @@ export async function currentTaskLine(ctx: JigCtx): Promise<string> {
   return `ambiguous (${ids.join(", ")})`;
 }
 
+/** What the one entry of `blockingFindings` starts with when the ledger cannot be read. */
+export const UNREAD_LEDGER = "unreadable";
+
 /** `_task_blocking_findings`: the P0 and P1 findings still open or fixed, `<id> <severity> <state> <location>` each. */
 export function blockingFindings(ctx: JigCtx, id: string): string[] {
   if (!validTaskId(id)) return [];
-  const text = readText(paths.join(ctx.root, ".ai", "workspace", "tasks", id, "findings"));
+  let text: string | undefined;
+  try {
+    text = readTextIfThere(paths.join(ctx.root, ".ai", "workspace", "tasks", id, "findings"));
+  } catch (e) {
+    // Nobody can say that nothing blocks: the gates that ask refuse, and `jig status` shows it.
+    return [`${UNREAD_LEDGER} ${unreadLedger(id, e)}`];
+  }
   if (text === undefined) return [];
   const out: string[] = [];
   for (const line of text.split("\n")) {

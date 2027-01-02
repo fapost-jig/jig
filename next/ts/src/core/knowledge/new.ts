@@ -207,6 +207,8 @@ export async function knowledgeNew(ctx: JigCtx, args: readonly string[], out: Ou
   if (args.length < 2) throw die(KM_USAGE);
   const type = args[0] as string;
   const slug = args[1] as string;
+  // `knowledge new adr --help` asks what the command takes; it files nothing named after the word.
+  if (slug.startsWith("-")) throw die(`knowledge new: a name does not start with '-': ${slug}\n${KM_USAGE}`);
   let domains = "";
   let pathsIn = "";
   let proposed = false;

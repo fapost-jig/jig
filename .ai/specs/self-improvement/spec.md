@@ -82,9 +82,10 @@ proactive about it, not only learn after the fact.)
   expensive ones first.
 - **Keep an extract, not the tasks.** At closing, before the trash, Jig appends to a project
   journal in `.ai/runtime/` (local, outside git): one line per finding (date, task, class,
-  severity, path, summary, why it was missed, which proposal it led to and its outcome) and one per
-  task (its metrics). Housekeeping cuts lines older than a default age (about 180 days), except
-  lines an undecided proposal still names. One journal for every item of this spec — rejected: a
+  severity, path, summary) and one per task (its metrics). Why a finding was missed and which
+  proposal it led to are not kept (Set aside; adr-20270102-a-miss-is-read-from-the-finding-texts).
+  Housekeeping cuts lines older than a default age (about 180 days); keeping a line an undecided
+  proposal names is `jig-improve`'s. One journal for every item of this spec — rejected: a
   store per tool, and a journal shared through git (merge conflicts and noise; see Set aside).
 - **Costs are read at the end of each stage**, by a hook, into the journal. Missing data is empty,
   never zero, and each value names its source.
@@ -93,16 +94,16 @@ proactive about it, not only learn after the fact.)
   task, and records them as a finding of the fixing task; when it cannot show the commit, "source
   unknown". Nobody marks anything by hand. Jig computes no link itself: blame alone named the right
   task in 11 of 31 past fixes and the wrong one in 16 (adr-20270101-a-bug-after-merge-is-traced-by-the-agent).
-- **Two rhythms.** Per task, at consolidation, while the context is fresh: each finding gets the
-  reason it was missed (no rule; a rule `jig context` did not give for these files; a rule given and
-  not applied; no test; a mistake every project makes). No rule is proposed from one task. Weekly
-  or on request, `jig-improve` reads a sliding window of tasks and proposes only from reasons that
-  repeat (at least two findings).
+- **Analysis on request, from the texts.** No reason is written on a task: when a person asks why
+  review found what the work missed, the agent reads the serious findings of a window with
+  `jig task findings --since` and judges it from them (`jig-review`, "missed findings"). No rule is
+  proposed from one task: a repeat is one mistake in two tasks or more. `jig-improve` runs the same
+  analysis.
 - **Exclude conclusions, not tasks.** Tasks stay in the window; a finding that already led to a
-  proposal is marked with it and does not lead to the same proposal again. A reason that repeats
-  after its rule was accepted means the rule does not work: the proposal is to rewrite it or turn it
-  into a check, never a second rule. What the person declined is not proposed again until new
-  findings with the same reason arrive.
+  proposal does not lead to the same proposal again. A mistake that repeats after its rule was
+  accepted means the rule does not work: the proposal is to rewrite it or turn it into a check, never
+  a second rule. What the person declined is not proposed again until new findings of the same
+  mistake arrive.
 - **An improvement says what it should change.** A rule, a check or a new step names, in its pull
   request, the effect it is expected to have. Jig gives no verdict on it (Set aside).
 - **Proposals reach their owner without bypassing them.** A rule or convention for the project is a
@@ -115,11 +116,14 @@ proactive about it, not only learn after the fact.)
 ## Open questions
 
 - Where Jig sends a lesson from a client project: an issue in Jig's repository, or a file the
-  person sends — what the path of the second rhythm depends on.
-- Whether the missed-findings analysis is its own skill or grows into `jig-improve`.
+  person sends — what the way of a lesson into Jig depends on.
 
 ## Set aside
 
+- A reason for each miss recorded on the finding — set aside 2027-01-02 (`JIG-27-missed-findings-review`):
+  grouping by reason did not show the repeats the texts showed, and nothing can check the record. Reopen when an
+  analysis of ten or more comments of colleagues, in a project with external review, could not tell from the
+  texts why each was missed (adr-20270102-a-miss-is-read-from-the-finding-texts).
 - A journal shared with colleagues through git — set aside for merge conflicts and noise; reopen
   when a team needs another member's history.
 - Dropping review automatically for a class when its numbers are good — set aside until the numbers

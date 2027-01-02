@@ -139,6 +139,31 @@ export function readText(p: string): string | undefined {
   }
 }
 
+/**
+ * `readText` for a caller to whom "not there" and "not read" are two answers: undefined when there is no such file, a throw
+ * when there is one, or may be one, that cannot be read.
+ */
+export function readTextIfThere(p: string): string | undefined {
+  try {
+    return fs.readFileSync(toOs(p), "utf8");
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw e;
+  }
+}
+
+/** The size of what `stat` finds at `p`, undefined when there is nothing there; any other failure of the `stat` is a throw. */
+export function statIfThere(p: string): number | undefined {
+  try {
+    return fs.statSync(toOs(p)).size;
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return undefined;
+    throw e;
+  }
+}
+
 /** The bytes of a file, or undefined when it cannot be read. */
 export function readBytes(p: string): Buffer | undefined {
   try {

@@ -2,15 +2,18 @@
 // Two local sources: the `finding` rows of the metrics store, `.ai/runtime/jig.db` (closed tasks) and the findings ledgers of live tasks; for one
 // (task, finding id) the live ledger wins. A finding is named when it is another task's, not dismissed, P0-P2, at most 90 days
 // old, and its place is one of the files of the call. A call gets at most 3 findings per file and 10 in all, the worst and the
-// newest first, and a line that counts the rest. Reading is best-effort: whatever cannot be read is skipped, nothing throws.
+// newest first, and a line that counts the rest. Reading for `jig context` is best-effort: whatever cannot be read is
+// skipped, nothing throws. `jig task findings` counts what it prints, so it asks `collectWhole`, which refuses instead.
 
 import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
-import { readLedger } from "../metrics/ledger.ts";
-import { readFindingLines } from "../metrics/store.ts";
+import { mustReadLedger, readLedger } from "../metrics/ledger.ts";
+import type { LedgerLine } from "../metrics/ledger.ts";
+import { STORE_REL, mustReadFindingLines, readFindingLines } from "../metrics/store.ts";
+import type { JournalLine } from "../metrics/store.ts";
 import { paths } from "../os/paths.ts";
 import { byteCompare } from "../storage/bytes.ts";
-import { taskIdsWithState } from "../storage/tasks.ts";
+import { mustReadTaskIds, taskIdsWithState } from "../storage/tasks.ts";
 import { cut } from "../text.ts";
 
 /** The most findings named for one file, and in one call. */
@@ -34,6 +37,8 @@ export interface Finding {
   readonly summary: string;
   /** `YYYY-MM-DD`, or empty when the finding has no date. */
   readonly date: string;
+  /** Who found it (`metrics/ledger.ts`, `FINDERS`), empty when nobody said. */
+  readonly finder: string;
 }
 
 /** A place or a file as it is compared: `/` between parts, no leading `./`. */
@@ -53,10 +58,10 @@ function dateOf(s: string): string {
   return m === null ? "" : (m[1] as string);
 }
 
-/** Every finding the two sources hold, one per (task, finding id). */
-export function collect(ctx: JigCtx): Finding[] {
+/** Every finding of the two sources, one per (task, finding id): the store's rows, then each live task's ledger over them. */
+function merge(rows: readonly JournalLine[], tasks: readonly string[], ledger: (task: string) => readonly LedgerLine[]): Finding[] {
   const byKey = new Map<string, Finding>();
-  for (const l of readFindingLines(ctx)) {
+  for (const l of rows) {
     const task = str(l["task"]);
     const id = str(l["finding"]);
     if (task === "" || id === "") continue;
@@ -68,15 +73,37 @@ export function collect(ctx: JigCtx): Finding[] {
       where: str(l["where"]),
       summary: str(l["summary"]),
       date: dateOf(str(l["date"])) || dateOf(l.at),
+      finder: str(l["finder"]),
     });
   }
-  for (const task of taskIdsWithState(ctx)) {
-    for (const f of readLedger(ctx, task)) {
+  for (const task of tasks) {
+    for (const f of ledger(task)) {
       if (f.id === "") continue;
-      byKey.set(`${task}\t${f.id}`, { task, id: f.id, severity: f.severity, status: f.status, where: f.where, summary: f.summary, date: dateOf(f.date) });
+      byKey.set(`${task}\t${f.id}`, { task, id: f.id, severity: f.severity, status: f.status, where: f.where, summary: f.summary, date: dateOf(f.date), finder: f.finder });
     }
   }
   return [...byKey.values()];
+}
+
+/** What can be read of the two sources: a store or a ledger that cannot be is left out, without a word. */
+export function collect(ctx: JigCtx): Finding[] {
+  return merge(readFindingLines(ctx), taskIdsWithState(ctx), (task) => readLedger(ctx, task));
+}
+
+/** What could not be read, named by the path the person knows it by. */
+function unread<T>(what: string, read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    throw new Error(`cannot read ${what}: ${(e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim()}`);
+  }
+}
+
+/** Every finding of the two sources, or a throw that names the one that cannot be read: a part of them is not given. */
+export function collectWhole(ctx: JigCtx): Finding[] {
+  const rows = unread(STORE_REL, () => mustReadFindingLines(ctx));
+  const tasks = unread(".ai/workspace/tasks", () => mustReadTaskIds(ctx));
+  return merge(rows, tasks, (task) => unread(`.ai/workspace/tasks/${task}/findings`, () => mustReadLedger(ctx, task)));
 }
 
 /** The first line of a summary, cut to `SUMMARY_CHARS` characters with an ellipsis. */

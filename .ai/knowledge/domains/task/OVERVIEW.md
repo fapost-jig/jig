@@ -10,7 +10,7 @@ load: domain
 paths:
   - schemas/state.md
   - templates/task.md
-reviewed_at: 2027-01-01
+reviewed_at: 2027-01-02
 ---
 # Task
 
@@ -323,8 +323,12 @@ TypeScript port files no triage task, and only a P0 or P1 stops a ship
 (adr-20261217-only-p0-and-p1-block-a-ship): after the completion gates pass, a ship that is not a draft sets each
 P2 or P3 still `open` to `deferred` (`deferOpenMinor`, `core/task/ledger.ts`, re-pinning a current receipt as a
 deferral by hand does) and appends a `Deferred findings:` block of every deferred line to the message and the body.
-`jig task findings --deferred` reads the deferred lines of every task through `collect` of `core/context/findings.ts`
-(live ledgers, then the extract journal). The readers below stay for triage tasks already filed.
+`jig task findings --deferred` reads the deferred lines of every task through `collectWhole` of `core/context/findings.ts`
+(live ledgers, then the extract journal). `--since <day>` reads the same and prints, in full, the P0 and P1 and what was
+found after a merge, on a pull request or by CI, by the day of each finding's last status change
+(adr-20270102-a-miss-is-read-from-the-finding-texts). Both forms, and `jig task findings <id>`, refuse a store or a ledger
+that cannot be read in full; a gate takes such a ledger as blocking (`blockingFindings`), and `jig context` alone skips it
+(`collect`). The readers below stay for triage tasks already filed.
 Such a triage task — `triage_of` set, no class, no branch (`isBareTriage`) — has no route:
 `routeEvidenceMissing` asks it for nothing, and `task set <id>-findings status consolidated`
 closes it in one command, writing `knowledge_consolidated: true` with the close after the gates the

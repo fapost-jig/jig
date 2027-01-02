@@ -29,7 +29,7 @@ export function readHousekeepingLog(ctx: Pick<Ctx, "root">): string | undefined 
 }
 
 // What the reads of `jig task` (core/task) ask of the file system: a workspace's files and where its links lead.
-export { exists, fileSize, isFile, isReadableFile, isSymlink, mtimeMs, physicalDir, readBytes, readLink, readText } from "../os/files.ts";
+export { exists, fileSize, isFile, isReadableFile, isSymlink, mtimeMs, physicalDir, readBytes, readLink, readText, readTextIfThere } from "../os/files.ts";
 
 /**
  * The writers of `jig task` (core/task) replace a workspace file whole: `<file>.tmp.<pid>` beside it, then a rename, as

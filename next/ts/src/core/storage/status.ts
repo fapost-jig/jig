@@ -13,5 +13,6 @@ export {
   readDir,
   readLink,
   readText,
+  readTextIfThere,
   writeViaTemp,
 } from "../os/files.ts";

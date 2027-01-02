@@ -31,7 +31,7 @@ const SUBS: Record<string, string> = {
   finding:
     "usage: jig task finding add <id> --severity P0|P1|P2|P3 --where <path[:line]|-> --summary <text> [--found-by review|verify|ci|pull-request|after-merge]\n" +
     "       jig task finding set <id> <F-id> open|fixed|closed|dismissed|deferred [--reason <text>]\n",
-  findings: "usage: jig task findings <id> [--blocking]\n       jig task findings --deferred\n",
+  findings: "usage: jig task findings <id> [--blocking]\n       jig task findings --deferred\n       jig task findings --since <YYYY-MM-DD>\n",
   red:
     "usage: jig task red <id>\n" +
     "       jig task red <id> --skip <file> --reason <text>   (a risk test that cannot be seen red)\n",
