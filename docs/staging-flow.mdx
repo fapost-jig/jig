@@ -339,6 +339,12 @@ that merge and opens the pull request. Run on a task already promoted, it prints
 Where your queue says the task depends on another one that is on staging but not in the main branch
 yet, it warns you, and the pull request says so too.
 
+A forge may delete the task's branch when it merges the promotion (GitLab does by default). Running
+the command again then answers `already in main; nothing to promote`, when the forge shows a merged
+promotion that holds what your branch and its newest pull request into staging held. On a runner,
+which has no branch of its own, the pull request into staging is what counts. Otherwise it refuses:
+`origin has no branch`.
+
 In your own checkout `jig task promote` needs `agent.git` at `pr` or above; below that it stops
 (exit 3) and leaves the pull request to you. Exit 0 means the pull request is open, or the task is in
 the main branch already; 1 a refusal; 3 that a person is needed.
@@ -468,8 +474,9 @@ It is switched on only where CI really gates the merge — otherwise the forge w
 
 - **GitHub:** the repository allows auto-merge and merge commits, and the main branch requires a
   status check (a ruleset or branch protection).
-- **GitLab:** the project requires a successful pipeline to merge, merges with a merge commit, and
-  does not count a skipped pipeline as a success.
+- **GitLab:** the project requires a successful pipeline to merge ("Pipelines must succeed"), merges
+  with a merge commit, and does not count a skipped pipeline as a success, which GitLab does not
+  unless somebody turned that on.
 
 A promotion that raises the version is a release and never merges itself; a major one opens as a
 draft. It says what happened, and the exit code stays 0 either way:
@@ -482,8 +489,9 @@ auto-merge switched off on https://github.com/acme/app/pull/57: this promotion i
 
 When the task's branch is no longer what was tested — a fix after the test, staging merged into it —
 the next promote refuses and, if the open promotion has auto-merge on, switches it off first.
-A fix pushed to the task's branch by hand while auto-merge is on still reaches the main branch on
-green CI, so close the promotion before shipping a fix to staging, as the refusal says.
+On GitHub, a fix pushed to the task's branch by hand while auto-merge is on still reaches the main
+branch on green CI; GitLab cancels auto-merge itself when the branch gets a new commit. Either way,
+close the promotion before shipping a fix to staging, as the refusal says.
 
 ## When staging already changed your files
 
@@ -553,4 +561,5 @@ The same appears in the status page and in `jig status --json`
 ## Limits
 
 The staging flow is new in 0.45.0. Its tests run against stand-in remotes. One real project
-on GitHub has taken two tasks through it, and no GitLab project has. What is known not to work yet is on [Known issues](/known-issues).
+on GitHub has taken two tasks through it, and a throwaway project on GitLab has taken tasks through
+landing, promotion and auto-merge. What is known not to work yet is on [Known issues](/known-issues).

@@ -286,6 +286,124 @@ describe("the merge of a promotion on GitLab", () => {
     assert.deepEqual(f.glabMergeLog, []);
   });
 
+  // GitLab answers `null` until somebody sets it, and holds a skipped pipeline then too.
+  test("only a skipped pipeline that is said to be held lets auto-merge on", async () => {
+    const project = (skipped: string): string => `{"merge_method":"merge","squash_option":"default_off","only_allow_merge_if_pipeline_succeeds":true${skipped}}`;
+    for (const [skipped, on] of [[',"allow_merge_on_skipped_pipeline":null', true], [',"allow_merge_on_skipped_pipeline":false', true], [',"allow_merge_on_skipped_pipeline":true', false], ["", false]] as const) {
+      const f = new PromoForge();
+      f.glabProjectJson = project(skipped);
+      const { m } = mergeOf(f, "gitlab");
+      await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+      assert.equal(f.glabMergeLog.length, on ? 1 : 0, skipped);
+    }
+    const f = new PromoForge();
+    f.glabProjectJson = "not JSON";
+    const { m, out } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), "auto-merge not switched on: could not read the project's merge settings");
+    assert.deepEqual(f.glabMergeLog, []);
+  });
+
+  const AT_TIP = `{"iid":99,"state":"opened","draft":false,"merge_when_pipeline_succeeds":false,"sha":"${TIP}"}`;
+
+  test("one 405 is tried again and auto-merge ends on", async () => {
+    const f = new PromoForge();
+    f.glabMr = AT_TIP;
+    f.glabRefusals = 1;
+    const { m, out, waited } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), `auto-merge on ${MR99}`);
+    lacks(out(), "not switched on");
+    assert.equal(f.glabMergeLog.length, 2);
+    assert.deepEqual(waited, [1]);
+  });
+
+  test("a 405 that stays is tried twice more and no longer", async () => {
+    const f = new PromoForge();
+    f.glabMr = AT_TIP;
+    f.glabRefusals = 99;
+    const { m, out, waited } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), "auto-merge not switched on: the forge refused: All attempts fail:");
+    assert.equal(f.glabMergeLog.length, 3);
+    assert.deepEqual(waited, [1, 2]);
+  });
+
+  test("after a 405 another head is not given auto-merge", async () => {
+    const f = new PromoForge();
+    f.glabMr = AT_TIP;
+    f.glabRefusals = 1;
+    f.glabAfterRefusal = AT_TIP.replace(TIP, OTHER);
+    const { m, out } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), "auto-merge not switched on: the forge refused");
+    assert.equal(f.glabMergeLog.length, 1);
+  });
+
+  test("auto-merge found on at another head after a 405 is switched off", async () => {
+    const f = new PromoForge();
+    f.glabMr = AT_TIP;
+    f.glabRefusals = 1;
+    f.glabAfterRefusal = AT_TIP.replace(TIP, OTHER).replace('"merge_when_pipeline_succeeds":false', '"merge_when_pipeline_succeeds":true');
+    const { m, out } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), `auto-merge switched off on ${MR99}: the pull request is at ${OTHER}`);
+    assert.equal(f.glabMergeLog.length, 1);
+    assert.equal(f.glabApiLog.length, 1);
+  });
+
+  /** A call that fails with a 502, and what the merge request reads afterwards. */
+  async function badGateway(after: string, viewsLeft?: number) {
+    const f = new PromoForge();
+    f.glabMr = AT_TIP;
+    f.glabMergeError = "502 Bad gateway.";
+    f.glabAfterRefusal = after;
+    f.glabViewsLeft = viewsLeft;
+    const r = mergeOf(f, "gitlab");
+    await r.m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    assert.equal(f.glabMergeLog.length, 1, "only a 405 is asked again");
+    return { f, ...r };
+  }
+
+  test("a 502 after which auto-merge is on says it is on", async () => {
+    const { m, out } = await badGateway(AT_TIP.replace('"merge_when_pipeline_succeeds":false', '"merge_when_pipeline_succeeds":true'));
+    has(out(), `auto-merge on ${MR99}`);
+    lacks(out(), "not switched on");
+    assert.equal(m.mergeOutcome, "auto-merge-on");
+  });
+
+  test("a 502 after which nothing can be read says it may be on", async () => {
+    // Two reads before the call: the state and the squash box.
+    const { m, out } = await badGateway(AT_TIP, 2);
+    has(out(), `auto-merge may still be on ${MR99} (the forge refused: 502 Bad gateway.)`);
+    lacks(out(), "not switched on");
+    assert.equal(m.mergeReason, "it may still be on: the forge refused: 502 Bad gateway.");
+  });
+
+  test("a 502 after which auto-merge reads off is a refusal", async () => {
+    const { out } = await badGateway(AT_TIP);
+    has(out(), "auto-merge not switched on: the forge refused: 502 Bad gateway.");
+  });
+
+  test("a locked merge request is read again, and once merged says so", async () => {
+    const f = new PromoForge();
+    f.glabMr = '{"iid":99,"state":"merged","draft":false}';
+    f.glabLockedReads = 1;
+    const { m, out, waited } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), `merged ${MR99}`);
+    assert.deepEqual([f.glabMergeLog, f.glabApiLog, waited], [[], [], [1]]);
+  });
+
+  test("a merge request that stays locked is sent nothing", async () => {
+    const f = new PromoForge();
+    f.glabLockedReads = 99;
+    const { m, out } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), `GitLab is merging ${MR99} now`);
+    assert.deepEqual([f.glabMergeLog, f.glabApiLog], [[], []]);
+  });
+
   test("auto needs a pipeline to succeed", async () => {
     const f = new PromoForge();
     f.glabProjectJson = '{"merge_method":"merge","squash_option":"default_off","only_allow_merge_if_pipeline_succeeds":false}\n';

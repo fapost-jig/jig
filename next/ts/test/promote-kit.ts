@@ -24,7 +24,7 @@ import { copyProject, coreCtx, git, keepStray, prototype, writeFile } from "./ki
 import type { CoreCtx, CoreCtxOpts, ForgeAnswer, ForgeRule, TestCtx } from "./kit.ts";
 import { cleanEnv, proc, tmpDir } from "./helpers.ts";
 import { gitEnv } from "./kit.ts";
-import { glabError } from "./forge-stub.ts";
+import { GL_405, glabError } from "./forge-stub.ts";
 
 export const PR7 = "https://github.com/example/example/pull/7";
 export const PR5 = "https://github.com/example/example/pull/5";
@@ -36,7 +36,31 @@ const ok0 = (stdout: string): ForgeAnswer => ({ code: 0, stdout });
 const fail = (code: number, stderr: string): ForgeAnswer => ({ code, stderr });
 
 const DEFAULT_MR = '{"iid":99,"state":"opened","draft":false,"merge_when_pipeline_succeeds":false}';
-const DEFAULT_PROJECT = '{"merge_method":"merge","squash_option":"default_off","only_allow_merge_if_pipeline_succeeds":true,"allow_merge_on_skipped_pipeline":false}';
+const DEFAULT_PROJECT = '{"merge_method":"merge","squash_option":"default_off","only_allow_merge_if_pipeline_succeeds":true,"allow_merge_on_skipped_pipeline":null}';
+
+/**
+ * A merge request as `glab mr list --output json` prints one (the order and the escapes of a real project): the author,
+ * with a `web_url` of their own and a `state`, comes before the merge request's `web_url`, and Go writes `&`, `<` and `>`
+ * as \\u escapes.
+ */
+export function glabRow(iid: number, title: string, o: { source?: string; target?: string; sha?: string } = {}): string {
+  const row = {
+    id: 599935000 + iid,
+    iid,
+    target_branch: o.target ?? "main",
+    source_branch: o.source ?? "task/T-1",
+    project_id: 5,
+    title,
+    state: "opened",
+    author: { id: 1, username: "someone", name: "Some One", state: "active", web_url: "https://gitlab.example/someone" },
+    source_project_id: 5,
+    target_project_id: 5,
+    draft: false,
+    sha: o.sha ?? "0".repeat(40),
+    web_url: `https://gitlab.example/example/example/-/merge_requests/${iid}`,
+  };
+  return JSON.stringify(row).replaceAll("&", "\\u0026").replaceAll("<", "\\u003c").replaceAll(">", "\\u003e");
+}
 
 /** A head the layer-1 tests give the pull request: a commit's name, not a commit. */
 export const TIP = "1111111111111111111111111111111111111111";
@@ -87,8 +111,24 @@ export class PromoForge {
   // glab
   glabMr: string | undefined;
   glabProjectJson: string | undefined;
-  /** The open merge requests into main. */
+  /** The open merge requests into main, and those into staging; `glabListFail`: the forge does not answer a list. */
   glabList: string | undefined;
+  glabStagingList: string | undefined;
+  glabListFail = false;
+  /** `mr view` answers this many times and then fails. */
+  glabViewsLeft: number | undefined;
+  glabCancelFail = false;
+  /** GitLab answers 405 to this many calls that switch auto-merge on. */
+  glabRefusals = 0;
+  /** Every call that switches auto-merge on fails with this, and not with GitLab's 405: a gateway, a timeout. */
+  glabMergeError: string | undefined;
+  /** What `mr view` answers once GitLab has refused: a push that came in between. */
+  glabAfterRefusal: string | undefined;
+  /** For this many views the merge request reads `locked`: GitLab is merging it. */
+  glabLockedReads = 0;
+  /** The pull requests from a task's branch into staging, newest first; `stagingHeadsFail`: no answer. */
+  stagingHeads: PromoForge["merged"] = [];
+  stagingHeadsFail = false;
   glabMergeLog: string[] = [];
   glabUpdateLog: string[] = [];
   glabApiLog: string[] = [];
@@ -124,6 +164,11 @@ export class PromoForge {
     return url;
   }
 
+  /** What a question for the heads of a branch's pull requests into staging answers; undefined for no answer. */
+  private headRows(args: readonly string[], flag: string): PromoForge["merged"] | undefined {
+    return this.stagingHeadsFail ? undefined : this.stagingHeads.filter((m) => m.head === args[args.indexOf(flag) + 1]);
+  }
+
   /** One more view: whether it still shows the head from before the push. */
   private shownStale(): boolean {
     return this.staleReads > 0 && this.staleReads-- > 0;
@@ -156,6 +201,11 @@ export class PromoForge {
       case "pr list":
         if (line.includes("--state merged")) {
           const rows = this.mergedRows(args, "--head");
+          if (rows === undefined) return fail(1, "HTTP 502: Bad gateway\n");
+          return ok0(rows.map((m) => `${m.head}\t${m.commit}\t${m.url}\t${m.fork === true}\n`).join(""));
+        }
+        if (line.includes("--state all") && line.includes("headRefOid")) {
+          const rows = this.headRows(args, "--head");
           if (rows === undefined) return fail(1, "HTTP 502: Bad gateway\n");
           return ok0(rows.map((m) => `${m.head}\t${m.commit}\t${m.url}\t${m.fork === true}\n`).join(""));
         }
@@ -220,7 +270,14 @@ export class PromoForge {
           const mrs = rows.map((m) => ({ source_branch: m.head, sha: m.commit, web_url: m.url, source_project_id: m.fork === true ? 8 : 5, target_project_id: 5 }));
           return ok0(`${JSON.stringify(mrs)}\n`);
         }
-        return ok0(line.includes("--target-branch main") ? `${this.glabList ?? "[]"}\n` : "[]\n");
+        if (this.glabListFail) return fail(1, glabError("502 Bad gateway."));
+        if (args.includes("--all") && args.includes("--per-page")) {
+          const rows = this.headRows(args, "--source-branch");
+          if (rows === undefined) return fail(1, glabError("502 Bad gateway."));
+          const mrs = rows.map((m) => ({ source_branch: m.head, sha: m.commit, web_url: m.url, source_project_id: m.fork === true ? 8 : 5, target_project_id: 5 }));
+          return ok0(`${JSON.stringify(mrs)}\n`);
+        }
+        return ok0(`${(line.includes("--target-branch main") ? this.glabList : this.glabStagingList) ?? "[]"}\n`);
       case "mr update":
         if (!args.includes("--draft")) return stray("glab", args);
         this.glabUpdateLog.push(args.slice(2).join(" "));
@@ -234,14 +291,17 @@ export class PromoForge {
         }
         if (!/^POST projects\/:id\/merge_requests\/\d+\/cancel_merge_when_pipeline_succeeds$/.test(args.slice(2).join(" "))) return stray("glab", args);
         this.glabApiLog.push(line);
+        if (this.glabCancelFail) return fail(1, glabError("403 Forbidden."));
         this.glabMr = DEFAULT_MR;
         return ok0("");
       case "mr create":
         return ok0("https://gitlab.example/example/example/-/merge_requests/99\n");
       case "mr view": {
+        if (this.glabViewsLeft !== undefined && this.glabViewsLeft-- <= 0) return fail(1, glabError("502 Bad gateway."));
         let mr = this.glabMr ?? DEFAULT_MR;
         if (this.shownStale()) mr = mr.replace(/}$/, `,"sha":"${this.staleHead}"}`);
         if (this.shownLate()) mr = mr.replace('"merge_when_pipeline_succeeds":true', '"merge_when_pipeline_succeeds":false');
+        if (this.glabLockedReads > 0 && this.glabLockedReads-- > 0) mr = mr.replace(/"state":"[a-z]+"/, '"state":"locked"');
         return ok0(`${mr}\n`);
       }
       case "api projects/:id":
@@ -250,6 +310,14 @@ export class PromoForge {
       case "mr merge":
         if (!args.includes("--auto-merge")) return stray("glab", args);
         this.glabMergeLog.push(args.slice(2).join(" "));
+        if (this.glabRefusals > 0 && this.glabRefusals-- > 0) {
+          this.glabMr = this.glabAfterRefusal ?? this.glabMr;
+          return fail(1, GL_405);
+        }
+        if (this.glabMergeError !== undefined) {
+          this.glabMr = this.glabAfterRefusal ?? this.glabMr;
+          return fail(1, glabError(this.glabMergeError));
+        }
         this.lateLeft = this.lateConfirm;
         this.glabMr = '{"iid":99,"state":"opened","draft":false,"merge_when_pipeline_succeeds":true}';
         return ok0("");
@@ -788,3 +856,41 @@ export const gitFailsOn =
   (inner) =>
   (cmd, args, opts) =>
     cmd === "git" && args.includes(verb) ? Promise.resolve({ code: 128, stdout: Buffer.alloc(0), stderr: Buffer.from("fatal: could not read from remote repository\n") }) : inner(cmd, args, opts);
+
+// --- a branch origin no longer has (promote-gone*.test.ts) -------------------------------------------------------------
+
+const GONE_MISSING = "task promote: origin has no branch task/T-1; what was not pushed was not tested";
+export const GONE_URL = "https://github.com/example/example/pull/50";
+
+/** task/T-1 merged into main by its promotion and deleted on origin; the answer is what was merged. The checkout is on main. */
+export function promotedAndDeleted(dir: string): string {
+  const tip = rev(dir, "task/T-1");
+  git(dir, "checkout", "-q", "-f", "main");
+  git(dir, "merge", "-q", "--no-ff", "task/T-1", "-m", "Merge the promotion of T-1");
+  git(dir, "push", "-q", "origin", "main");
+  git(dir, "push", "-q", "origin", "--delete", "task/T-1");
+  return tip;
+}
+
+/** A forge that knows the merged promotion of `tip`, and `staged` as the head of the newest pull request into staging. */
+export function goneForge(tip: string, staged = tip): PromoForge {
+  const f = new PromoForge();
+  f.merged = [{ head: "task/T-1", commit: tip, url: GONE_URL }];
+  f.stagingHeads = [{ head: "task/T-1", commit: staged, url: GONE_URL }];
+  return f;
+}
+
+export async function goneInBase(dir: string, f: PromoForge, env?: Record<string, string>): Promise<void> {
+  const r = await promoteCall(dir, ["T-1"], { forge: f, ...(env === undefined ? {} : { env }) });
+  assert.equal(r.refused, undefined);
+  has(r.out, "task promote: task/T-1 is already in main; nothing to promote");
+  assert.equal(f.createArgv, undefined);
+}
+
+export async function goneRefused(dir: string, f: PromoForge, env?: Record<string, string>): Promise<void> {
+  const r = await promoteCall(dir, ["T-1"], { forge: f, ...(env === undefined ? {} : { env }) });
+  assert.equal(r.refused?.code, "not-found", r.out);
+  has(r.refused?.message ?? "", GONE_MISSING);
+  lacks(r.out, "already in");
+  assert.equal(f.createArgv, undefined);
+}
