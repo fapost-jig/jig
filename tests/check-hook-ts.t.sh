@@ -437,7 +437,7 @@ test_check_hook_ts_drops_the_variables_a_git_alias_adds() {
     GIT_CONFIG_PARAMETERS="'core.abbrev'='12'"
     export GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_EXEC_PATH GIT_CONFIG_PARAMETERS
     cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
-    assert_eq 0 "$CHT_RC" "$CHT_ERR" )
+    assert_eq 0 "$CHT_RC" "$CHT_ERR" ) || fail "the hook did not end with 0"
   assert_file "$CHT_STUB/env" "the check did not run"
   assert_eq "" "$(grep -E '^(GIT_DIR|GIT_WORK_TREE|GIT_PREFIX|GIT_EXEC_PATH|GIT_CONFIG_PARAMETERS)=' "$CHT_STUB/env" || true)"
 }
