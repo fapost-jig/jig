@@ -146,7 +146,7 @@ in place, it also asks the release's own launcher `jig version` as 0.51.2 does (
   `core/queue`, `core/git` and `core/checkout/record.ts` (the dispatcher prelude every working
   command runs), and `core/metrics/marks.ts`: a resolve with `--task` and `--stage` that entered the stage marks it for the
   task's metrics when the task never had an autopilot run or a person took its run over (the workspace file `stages` and a `stage` row of the metrics
-  store; adr-20261216-task-metrics-are-captured-at-stage-ends), best-effort, its output and exit status unchanged. A pause requested of a task is honoured in-process, without the nested
+  store; adr-20261216-task-metrics-are-captured-at-stage-ends), best-effort, its output and exit status unchanged. What such a resolve named to be read is recorded the same way, run or no run (`core/metrics/context-given.ts`). A pause requested of a task is honoured in-process, without the nested
   `task pause` / `queue cancel` processes bash starts; the queue write takes the revision claim as
   `_queue_commit` does. A knowledge document the YAML reader refuses is read with a port of bash's
   `fm_get`/`fm_list` line reader (`storage/frontmatter-bash.ts`), so the port never refuses a file

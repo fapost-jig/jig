@@ -254,6 +254,35 @@ function owned(roots: readonly Root[], found: Found, fromMs: number): string[] {
   return [...own];
 }
 
+/**
+ * What a transcript holds of its own. A fork's transcript begins with a copy of what it was forked from, up to the message with
+ * the call that started it (`launch`, the meta file's `toolUseId`); the copies keep their message ids and times and take the
+ * fork's agent id, so only that call tells where they end. A transcript without the call, every other agent's, is all its own.
+ */
+export function afterLaunch(text: string, launch: string): string {
+  if (!text.includes(launch)) return text;
+  const lines = text.split("\n");
+  const messageId = (line: Json | undefined): unknown => (isObj(line?.["message"]) ? line["message"]["id"] : undefined);
+  let id: unknown;
+  for (const raw of lines) {
+    if (!raw.includes(launch)) continue;
+    const line = parse(raw);
+    if (line !== undefined && blocks(line).some((b) => b["type"] === "tool_use" && b["id"] === launch)) id = messageId(line);
+    if (typeof id === "string") break;
+  }
+  if (typeof id !== "string") return text;
+  // One message is written on several lines, so the copy ends at the last one of the launching message.
+  const last = lines.findLastIndex((raw) => raw.includes(id as string) && messageId(parse(raw)) === id);
+  return lines.slice(last + 1).join("\n");
+}
+
+/** `afterLaunch` of a file: a subagent's own lines, a main thread's all. */
+export function ownText(file: string): string {
+  const text = readText(file) ?? "";
+  const launch = isSubagentFile(file) ? toolUseIdOfMeta(file.replace(/\.jsonl$/, ".meta.json")) : undefined;
+  return launch === undefined ? text : afterLaunch(text, launch);
+}
+
 /** What one assistant line of a transcript spent: its model and speed, its tokens as `sum` reads them, when and as which message. */
 export interface LineUsage {
   readonly model: string;
@@ -296,7 +325,7 @@ function sum(files: readonly string[], fromMs: number, toMs: number): TokenRow[]
   const by = new Map<string, { -readonly [K in keyof TokenRow]: TokenRow[K] }>();
   for (const file of files) {
     if ((mtimeMs(file) ?? 0) < fromMs) continue;
-    for (const raw of (readText(file) ?? "").split("\n")) {
+    for (const raw of ownText(file).split("\n")) {
       if (!raw.includes('"usage"')) continue;
       // The timestamp is read off the text, so a line outside the window is never parsed.
       const stamp = /"timestamp":"([^"]*)"/.exec(raw);

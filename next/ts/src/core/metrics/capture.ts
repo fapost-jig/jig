@@ -81,6 +81,8 @@ export async function captureStage(ctx: JigCtx, id: string, event: "stage" | "st
             tokens: got.tokens,
             tokens_source: got.source,
             ...facts.fields,
+            // Unknown tokens, an executor's stretch among them, leave no agents: the coordinator's alone are a part.
+            ...(got.tokens === null ? { agents: null } : {}),
             source: RUN_SOURCE,
             ...(context === undefined ? {} : { context_start: context.tokens, context_start_source: context.source }),
             ...afterPrFields(ctx, id, seg, got, "autopilot"),

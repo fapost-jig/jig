@@ -32,7 +32,7 @@ to be measurements.
   for autopilot runs in Codex), and says that
   outside an autopilot run plan and design have no stage mark of their own.
 - `jig metrics`: what a task cost (stage time, waiting for a person, tokens and their price
-  estimate, review rounds, findings, change size, `jig verify` runs), from the **metrics store** `.ai/runtime/jig.db` and from live
+  estimate, review rounds, findings, change size, `jig verify` runs, the knowledge given by stage and the start its subagents read again), from the **metrics store** `.ai/runtime/jig.db` and from live
   workspaces. This is the one place the domain keeps anything, because a task's own record
   lives only as long as its workspace.
 - Reading the purge lines of `.ai/runtime/housekeeping.log` as the history of tasks whose
@@ -56,10 +56,14 @@ to be measurements.
   change size in the workspace for the day the branch is gone. The `stage` row of the `start` stretch also carries `context_start` and `context_start_source`
   (`startContext`, `core/metrics/transcripts.ts`). Rows are keyed (task; task, stage, from, to; task, finding id), so a
   retried purge replaces instead of repeating. Tables for the metrics still to come (`review_round`, `ship`, `ci_run`,
-  `verify_run`, `tool_failure`, `context_given`) hold keys only; their tasks add columns by a migration
+  `verify_run`, `tool_failure`, `context_given`) hold keys only (what a resolve gave is an `event` of kind `context_given`); their tasks add columns by a migration
   numbered by `PRAGMA user_version`; `defect_link` stays empty (adr-20270101-a-bug-after-merge-is-traced-by-the-agent), and `event` keeps a fact with no table. Every `jig verify` run of a checkout with one
   current task is such an event, of kind `verify_run` (`core/metrics/verify-runs.ts`, called by `cli/run.ts` once the run has
   given the clone back), read by `verifyOf` and by `jig monitor` until a migration gives the `verify_run` table its columns.
+- Recording what context was given and carried: `jig context resolve` of a named task and stage writes the documents it
+  named and their sizes (`core/metrics/context-given.ts`, an `event` of kind `context_given`), with a run or without; a
+  capture keeps each subagent's type, first request size, calls and start read again in the stage row's `agents`
+  (`core/metrics/agents.ts`). `core/metrics/report-context.ts` sums both; an unknown stretch makes the task's sum null.
 - Recording the project's whole spend by UTC day and model (`core/metrics/spend.ts`, called by housekeeping outside
   `--dry-run`): Claude Code's transcripts of this project's folders only (its checkouts, worktrees, task worktrees and the
   directories git tracks below them, by exact name), a session counted when its first `cwd` is inside the project or it has none,

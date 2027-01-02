@@ -248,6 +248,7 @@ test("the stretch of a mark carries what the owned transcripts say: session, sub
     {
       v: 1, kind: "stage", at: iso(600), task: "T-1", stage: "implement", from: iso(0), to: iso(600), seconds: 600, tokens: undefined, tokens_source: "claude-code: 2 transcripts",
       source: "stage marks", session: "sess-1", subagents: 1, tool_calls: { Agent: 1, Bash: 3, Read: 1 }, tool_errors: 1, edits: {},
+      agents: [{ agent: "a", type: "general-purpose", model: "claude-sonnet-5-5", speed: "standard", start: 8, calls: 1, reread: 0 }],
       person_seconds: 120, ci_seconds: 60, agent_seconds: 420, split_source: "string", effort: "high", effort_source: EFFORT_SOURCE,
     },
   );
@@ -260,11 +261,12 @@ test("the stretch of a mark carries what the owned transcripts say: session, sub
   assert.equal((task["seconds"] as Record<string, unknown>)["waiting_ci"], 60);
   assert.equal((task["seconds"] as Record<string, unknown>)["waiting_ci_source"], "claude-code transcripts");
   const item = (task["stages_tokens"] as Array<Record<string, unknown>>)[0] as Record<string, unknown>;
+  assert.deepEqual(item["agents"], row["agents"]);
   assert.deepEqual(
     { ...item, tokens: undefined, split_source: typeof item["split_source"] },
     {
       stage: "implement", from: iso(0), to: iso(600), seconds: 600, tokens: undefined, tokens_source: "claude-code: 2 transcripts", source: "stage marks", session: "sess-1", subagents: 1,
-      tool_calls: { Agent: 1, Bash: 3, Read: 1 }, tool_errors: 1, edits: {}, agent_seconds: 420, person_seconds: 120, ci_seconds: 60, split_source: "string", effort: "high", effort_source: EFFORT_SOURCE,
+      tool_calls: { Agent: 1, Bash: 3, Read: 1 }, tool_errors: 1, edits: {}, agents: item["agents"], agent_seconds: 420, person_seconds: 120, ci_seconds: 60, split_source: "string", effort: "high", effort_source: EFFORT_SOURCE,
     },
   );
   const byStage = summary["by_stage"] as Record<string, Record<string, unknown>>;

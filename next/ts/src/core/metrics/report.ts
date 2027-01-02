@@ -14,6 +14,10 @@ import { paths } from "../os/paths.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { taskIdsWithState } from "../storage/tasks.ts";
 import { ACTIVITY_CODEX, activityWhy } from "./activity.ts";
+import type { AgentRow } from "./agents.ts";
+import { givenByTask } from "./context-given.ts";
+import type { GivenStage, TaskGiven } from "./context-given.ts";
+import { agentsOf, byAgentType, byContextStage, startReread } from "./report-context.ts";
 import { deriveTask, finderFields, sumStageTokens } from "./derive.ts";
 import type { Fields } from "./derive.ts";
 import { FINDERS, readLedger } from "./ledger.ts";
@@ -78,6 +82,8 @@ interface Row {
   readonly refusals: Record<string, number>;
   /** What the `verify_run` events of the task add up to; null when it has none. */
   readonly verify: VerifyFigures | null;
+  /** What the task's resolves named to be read, by stage; null when none was recorded. */
+  readonly given: TaskGiven | null;
 }
 
 const asObj = (v: unknown): Record<string, unknown> => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
@@ -89,7 +95,7 @@ function lineFields(line: JournalLine): Fields {
 }
 
 /** What a stage line keeps of the activity of its stretch (core/metrics/activity.ts); a line written before Jig kept it has none of them. */
-const ACTIVITY = ["source", "session", "subagents", "tool_calls", "tool_errors", "edits", "agent_seconds", "person_seconds", "ci_seconds", "split_source", "effort", "effort_source"] as const;
+const ACTIVITY = ["source", "session", "subagents", "tool_calls", "tool_errors", "edits", "agents", "agent_seconds", "person_seconds", "ci_seconds", "split_source", "effort", "effort_source"] as const;
 
 /** The task's stage lines as the output names them. */
 function stageOut(lines: readonly JournalLine[]): Fields[] {
@@ -173,6 +179,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
   const storedFindings = readFindingLines(ctx);
   const stageRows = readStageLines(ctx);
   const verifyRuns = verifyOf(ctx);
+  const given = givenByTask(ctx);
   const refusals = refusalsByTask(ctx);
   const shipLines = readEventLines(ctx, "ship");
   const shipsOf = (id: string): JournalLine[] => shipLines.filter((l) => l["task"] === id);
@@ -183,7 +190,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
     const stages = stageRows.get(id) ?? [];
     const sum = sumStageTokens(stages);
     const ledger = readLedger(ctx, id).map((l): Fields => ({ finding: l.id, severity: l.severity, status: l.status, ...finderFields(l) }));
-    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages, ships: shipsOf(id), findings: ledger, refusals: refusals.get(id) ?? {}, verify: verifyRuns.get(id) ?? null });
+    rows.push({ fields: await deriveTask(ctx, id), live: true, closed: null, tokens: sum.tokens, tokensWhy: sum.why, stages, ships: shipsOf(id), findings: ledger, refusals: refusals.get(id) ?? {}, verify: verifyRuns.get(id) ?? null, given: given.get(id) ?? null });
   }
   for (const [id, line] of closed) {
     if (live.includes(id) || (opts.task !== undefined && id !== opts.task)) continue;
@@ -200,6 +207,7 @@ async function collect(ctx: JigCtx, opts: MetricsOptions): Promise<Row[]> {
       findings: storedFindings.filter((l): boolean => l["task"] === id),
       refusals: refusals.get(id) ?? {},
       verify: verifyRuns.get(id) ?? null,
+      given: given.get(id) ?? null,
     });
   }
   if (opts.task !== undefined && rows.length === 0) throw new JigError("not-found", `metrics: unknown task: ${opts.task}`);
@@ -229,6 +237,9 @@ interface Out {
   readonly runner: string | null;
   readonly pickups: number;
   readonly verify: VerifyFigures | null;
+  readonly given: readonly GivenStage[];
+  /** The agent rows of all stretches; null when a stretch's are not known. */
+  readonly agents: readonly AgentRow[] | null;
   readonly contextStart: number | null;
   /** The cost after the first ship, null when not known; the ships taken and the causes of the repeated ones. */
   readonly afterCost: number | null;
@@ -422,6 +433,12 @@ function shape(r: Row): Out {
   const firstRound = firstReviewFindings(f["review_rounds"], r.stages, findings["items"] as Fields[]);
   if (implement.why !== null) missing["implement_model"] = implement.why;
   if (firstRound.why !== null) missing["first_review_findings"] = firstRound.why;
+  if (r.given === null) missing["context_given"] = "no jig context resolve of a stage was recorded for the task";
+  else if (r.given.bytesWhy !== null) missing["context_given.bytes"] = r.given.bytesWhy;
+  const agents = agentsOf(r.stages);
+  const reread = agents.rows === null ? null : startReread(agents.rows, cost.cost_usd, cost.cost_missing);
+  if (reread === null) missing["start_reread"] = agents.why as string;
+  else Object.assign(missing, reread.missing);
   const date = r.closed ?? (typeof f["created"] === "string" ? f["created"] : null);
   const week = isoWeek(date);
   const secs = asObj(f["seconds"]);
@@ -453,6 +470,8 @@ function shape(r: Row): Out {
     tokens_total: r.tokens === null ? null : totalTokens(r.tokens),
     context_start: contextStart,
     stages_tokens: stageOut(r.stages),
+    context_given: r.given?.stages ?? null,
+    start_reread: reread?.value ?? null,
     verify: r.verify,
     sessions: sessions.value,
     subagents: subagents.value,
@@ -481,6 +500,8 @@ function shape(r: Row): Out {
     runner: typeof run["runner"] === "string" ? run["runner"] : null,
     pickups: typeof run["pickups"] === "number" ? run["pickups"] : 0,
     verify: r.verify,
+    given: r.given?.stages ?? [],
+    agents: agents.rows,
     contextStart,
     implementModel: implement.value,
     firstFindings: firstRound.value,
@@ -570,7 +591,7 @@ const byOrder = (order: readonly string[]) => (a: string, b: string): number => 
 /** The median of one statistics object of a group of the summary, `null` when it has none. */
 const medianOf = (group: Fields, key: string): number | null => (asObj(group[key])["median"] as number | null) ?? null;
 
-/** The summaries of by_class, by_week, by_runner, by_model, by_stage, by_stage_model and by_implement_model. */
+/** The summaries of by_class, by_week, by_runner, by_model, by_stage, by_stage_model, by_implement_model, by_context_stage and by_agent_type. */
 function summary(rows: readonly Out[]): Fields {
   const byClass = groupBy(rows, (r) => r.cls, byOrder(CLASS_ORDER));
   const byModel = new Map<string, { tokens: number[]; cost: Array<number | null> }>();
@@ -626,6 +647,8 @@ function summary(rows: readonly Out[]): Fields {
     ),
     by_stage_model: byStageModel(stages),
     by_implement_model: byImplementModel(rows.map((r) => ({ model: r.implementModel, findings: r.firstFindings }))),
+    by_context_stage: byContextStage(rows.map((r) => r.given), summarise),
+    by_agent_type: byAgentType(rows.flatMap((r) => (r.agents === null ? [] : [r.agents])), summarise),
   };
 }
 
@@ -725,6 +748,18 @@ export function metricsText(data: Fields): string {
     const group = asObj(g);
     lines.push(
       `implement on ${model}: ${group["tasks"] as number} task(s), first review P0-P2 median ${dash(medianOf(group, "first_review_findings"), String)}, without any ${Math.round((group["first_review_clean_share"] as number) * 100)}%`,
+    );
+  }
+  for (const [stage, g] of Object.entries(asObj(asObj(data["summary"])["by_context_stage"]))) {
+    const group = asObj(g);
+    lines.push(
+      `context given at ${stage}: ${group["tasks"] as number} task(s), median ${dash(medianOf(group, "documents"), String)} documents, ${dash(medianOf(group, "bytes"), (n) => `${Math.round(n / 1024)} KB`)}`,
+    );
+  }
+  for (const [type, g] of Object.entries(asObj(asObj(data["summary"])["by_agent_type"]))) {
+    const group = asObj(g);
+    lines.push(
+      `agents ${type}: ${group["agents"] as number} started, median start ${dash(medianOf(group, "start"), tok)} tokens, start re-read ${tok(group["reread_tokens"] as number)} tokens, $${dash(group["cost_usd"] as number | null, (n) => n.toFixed(2))}`,
     );
   }
   const spend = asObj(data["spend"]);

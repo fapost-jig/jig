@@ -10,10 +10,28 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
-import { writeDenied } from "./files.ts";
+import { sleepMs, writeDenied } from "./files.ts";
 import { paths } from "./paths.ts";
 
 export type Db = DatabaseSync;
+
+/**
+ * Puts the database in WAL mode. The switch, which only the processes that find a new database make, is refused at once while
+ * another holds a lock: SQLite runs no busy handler for it. So it is waited for here, the same two seconds as a write.
+ */
+function writeAhead(db: Db): void {
+  const deadline = Date.now() + 2000;
+  for (;;) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL;");
+      return;
+    } catch (e) {
+      // SQLITE_BUSY, whatever its extended code says.
+      if (((e as { errcode?: number }).errcode ?? 0) % 256 !== 5 || Date.now() >= deadline) throw e;
+      sleepMs(10);
+    }
+  }
+}
 
 /**
  * Opens (creating when missing) the database at `file`. The settings are made to be written by several short processes at
@@ -25,7 +43,9 @@ export function openDb(file: string): Db {
   const { DatabaseSync: Database } = process.getBuiltinModule("node:sqlite");
   const db = new Database(paths.toOs(file));
   try {
-    db.exec("PRAGMA busy_timeout = 2000; PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
+    db.exec("PRAGMA busy_timeout = 2000;");
+    writeAhead(db);
+    db.exec("PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
   } catch (e) {
     try {
       db.close();

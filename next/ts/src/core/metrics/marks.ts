@@ -84,8 +84,10 @@ function marking(ctx: JigCtx, id: string): boolean {
   return run === "" || (run === "done" && stateGet(ctx, id, "autopilot_handover") !== "");
 }
 
-/** Closes the stretch the marks' last line ended, as one `stage` row of the store. */
-async function capture(ctx: JigCtx, id: string, err?: (text: string) => void): Promise<void> {
+type StoreLine = Parameters<typeof recordLines>[1][number];
+
+/** Closes the stretch the marks' last line ended, as one `stage` row of the store, with `also` in the same write. */
+async function capture(ctx: JigCtx, id: string, err?: (text: string) => void, also: () => StoreLine[] = () => []): Promise<void> {
   const marks = scopedMarks(ctx, id);
   const seg = segments(marks).find((s) => s.closedBy === marks.length - 1);
   if (seg === undefined) return;
@@ -94,22 +96,31 @@ async function capture(ctx: JigCtx, id: string, err?: (text: string) => void): P
   // Marks read no Codex log and record no repair, so a stage handed to Codex is unknown here, and a fix after a review is not seen.
   const got = executorGap(facts.got, stretchExecutors(ctx, id, seg.stage, false), new Set(facts.got.tokens === null ? [] : ["claude"]));
   await ensureClone(ctx);
-  recordLines(ctx, [{ kind: "stage", fields: { task: id, stage: seg.stage, from: seg.from, to: seg.to, seconds: seg.seconds, tokens: got.tokens, tokens_source: got.source, ...fields, source: MARKS_SOURCE, ...afterPrFields(ctx, id, seg, got, "marks") } }], err);
+  recordLines(ctx, [{ kind: "stage", fields: { task: id, stage: seg.stage, from: seg.from, to: seg.to, seconds: seg.seconds, tokens: got.tokens, tokens_source: got.source, ...fields, ...(got.tokens === null ? { agents: null } : {}), source: MARKS_SOURCE, ...afterPrFields(ctx, id, seg, got, "marks") } }, ...also()], err);
 }
 
 /**
  * Marks the entry of a stage and closes the stretch before it. A stage already in progress is no new mark (a second reader of the
- * review, a delegated implementer), and after an `end` a mark starts a new stretch. Never throws.
+ * review, a delegated implementer), and after an `end` a mark starts a new stretch. `also` is a line of this command for the
+ * store (what the resolve gave), written with the stretch's row, or alone when there is none, mark or no mark. Never throws.
  */
-export async function markStage(ctx: JigCtx, id: string, stage: string, err?: (text: string) => void): Promise<void> {
+export async function markStage(ctx: JigCtx, id: string, stage: string, err?: (text: string) => void, also?: StoreLine): Promise<void> {
+  let waiting = also === undefined ? [] : [also];
+  const take = (): StoreLine[] => {
+    const lines = waiting;
+    waiting = [];
+    return lines;
+  };
   try {
-    if (!/^[A-Za-z0-9._-]+$/.test(stage) || !marking(ctx, id)) return;
-    if (stage === stageInProgress(scopedMarks(ctx, id))) return;
-    appendTaskFile(ctx, id, MARKS_FILE, `${nowUtc(ctx.clock)}\tstage\t${stage}\n`);
-    await capture(ctx, id, err);
+    if (/^[A-Za-z0-9._-]+$/.test(stage) && marking(ctx, id) && stage !== stageInProgress(scopedMarks(ctx, id))) {
+      appendTaskFile(ctx, id, MARKS_FILE, `${nowUtc(ctx.clock)}\tstage\t${stage}\n`);
+      await capture(ctx, id, err, take);
+    }
   } catch {
     // The measurement is not what the command is for.
   }
+  const rest = take();
+  if (rest.length > 0) recordLines(ctx, rest, err);
 }
 
 /** Marks the end of the task's work, at a ship that committed, and closes its last stretch. Never throws. */

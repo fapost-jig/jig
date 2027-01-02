@@ -659,10 +659,10 @@ function importJournal(db: Db, ctx: Pick<Ctx, "root" | "clock">, err?: Sink): vo
 // --- writing ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Writes lines (`kind` and the fields that follow `v` and `at`; `at` is now) in one transaction; true when they are all in. A
- * failure is one line to `err`, `jig: metrics: could not write .ai/runtime/jig.db: <why>`, and false. Never throws.
+ * Writes lines (`kind` and the fields that follow `v` and `at`; `at` is now) in one transaction; true when they are all in. An
+ * `event` line with a `source` is kept once. A failure is one line to `err`, `jig: metrics: could not write .ai/runtime/jig.db: <why>`, and false. Never throws.
  */
-export function recordLines(ctx: Pick<Ctx, "root" | "clock">, lines: ReadonlyArray<{ readonly kind: string; readonly fields: Readonly<Record<string, unknown>> }>, err?: Sink): boolean {
+export function recordLines(ctx: Pick<Ctx, "root" | "clock">, lines: ReadonlyArray<{ readonly kind: string; readonly fields: Readonly<Record<string, unknown>>; readonly source?: string }>, err?: Sink): boolean {
   let built: JournalLine[];
   try {
     const at = nowUtc(ctx.clock);
@@ -671,7 +671,7 @@ export function recordLines(ctx: Pick<Ctx, "root" | "clock">, lines: ReadonlyArr
     err?.(`jig: metrics: could not write ${STORE_REL}: ${oneLine(e)}\n`);
     return false;
   }
-  const r = attempt(ctx, true, (db) => transaction(db, () => built.forEach((l) => placeLine(db, l))), err);
+  const r = attempt(ctx, true, (db) => transaction(db, () => built.forEach((l, i) => placeLine(db, l, { source: lines[i]?.source }))), err);
   if (r !== undefined && r.ok) return true;
   err?.(`jig: metrics: could not write ${STORE_REL}: ${r?.why ?? "no store"}\n`);
   return false;

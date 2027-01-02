@@ -138,6 +138,7 @@ test("the CI and the pull request a line holds reach the task, its waiting for C
     subagents: "no stage was captured",
     tool_calls: "no stage was captured",
     after_pr: "no jig task ship was recorded for the task",
+    context_given: "no jig context resolve of a stage was recorded for the task", start_reread: "no stage was captured",
     verify: NO_VERIFY,
     implement_model: "no implement stretch was captured",
     first_review_findings: "no ended review stretch was captured",

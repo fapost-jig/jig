@@ -128,7 +128,8 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     would take their past findings away. This Jig no longer writes or trims the journal.
   - **Opening may create.** `jig metrics` creates the database (and imports the journal) on its first opening;
     `jig context` and the other readers create it only when there is a journal to import, and otherwise read
-    nothing. Either way they write `jig.db` and nothing else. `jig context --format paths` never opens it.
+    nothing; a `jig context resolve` of a named task and stage writes what it gave and so creates it (amendment of
+    task `JIG-30-context-size`). Either way they write `jig.db` and nothing else. `jig context --format paths` never opens it.
   - **A failed write says so** in one line on stderr when the command has an output, and still never fails or
     delays the command.
   - **A stable project id**: the clone's oldest root commit (`git rev-list --max-parents=0 HEAD`), kept in `clone`
@@ -443,3 +444,24 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     not the journal the round would be read from now.
   - **A Codex stage has its own reason for the activity fields.** They are read from Claude Code's transcripts only, so the
     `tokens_source` of a stretch read from Codex's logs is not given as the reason they are missing.
+- **Amendment (2027-01-02, task `JIG-30-context-size`): how much context was given, and what subagents start with.** Rules add
+  up, and nobody could tell what they cost an agent to load. Two figures join `jig metrics --json`, compatibly, with no
+  migration; the price table gains Opus 5.6 and Sonnet 5.6, without which current tasks had no cost.
+  - **Given.** `jig context resolve --task <id> --stage <s>` writes an `event` row of kind `context_given` with the global and
+    required documents it named and their sizes, whether or not the task has a run: a run's stage is entered by a resolve that
+    marks nothing, so the mark could not carry it. The row's source is a hash of paths and sizes, so a repeated call adds
+    nothing and another set of files adds its own; the report takes the union. It is written with the stretch's row when the
+    same call closes one, else alone. Not after a run's own `end` (the coordinator closing the task), and not by the edit hook,
+    which knows a session and no task. The `context_given` table stays empty, for the reason `verify_run` does.
+  - **Subagents only.** A stretch's row keeps `agents` in `extra`: type, model, speed, the first request's size, calls, and the
+    start read again (`min(start, cache_read)` of every request but the first). The main thread is left out: its first request
+    after a task begins carries the person's whole session. A fork's transcript begins with a copy of what it was forked from,
+    up to the call that started it (the meta file's `toolUseId`); the token sum, the activity fields and the agents leave the
+    copy out, since the copies carry the fork's agent id and no order of files tells whose they are. Only sizes, types, models and counts
+    are kept.
+  - **Unknown is unknown.** A task's `start_reread` is null when any stretch's agents are not known, a Codex stretch and a row
+    older than the field included, though its token sum may be known.
+  - **Not built: a list of rules that catch nothing.** Findings name a knowledge document in a minority of cases, and a rule
+    that works leaves none, so silence is no evidence against a document. Nor a split of an agent's start into Jig's part and
+    the rest: the transcript's attachments are bytes of an undocumented format, not tokens.
+

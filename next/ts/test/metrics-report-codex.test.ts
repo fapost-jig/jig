@@ -16,8 +16,8 @@ const row = (model: string, input: number, extra: Record<string, unknown> = {}):
 const GPT = row("gpt-6.1-sol", 1000, { runtime: "codex", effort: "high" });
 const SONNET = { ...row("claude-sonnet-5-5", 1_000_000), messages: 1 };
 
-const NO_ACTIVITY = { session: null, subagents: null, tool_calls: null, tool_errors: null, edits: null, agent_seconds: null, person_seconds: null, ci_seconds: null, split_source: null, effort: null, effort_source: null };
-const CLAUDE_ACTIVITY = { session: "sess-1", subagents: 1, tool_calls: { Read: 2 }, tool_errors: 0, edits: {}, agent_seconds: 60, person_seconds: 0, ci_seconds: 0, split_source: "split", effort: "high", effort_source: "env" };
+const NO_ACTIVITY = { agents: null, session: null, subagents: null, tool_calls: null, tool_errors: null, edits: null, agent_seconds: null, person_seconds: null, ci_seconds: null, split_source: null, effort: null, effort_source: null };
+const CLAUDE_ACTIVITY = { agents: [], session: "sess-1", subagents: 1, tool_calls: { Read: 2 }, tool_errors: 0, edits: {}, agent_seconds: 60, person_seconds: 0, ci_seconds: 0, split_source: "split", effort: "high", effort_source: "env" };
 const CODEX_SOURCE = "codex: 1 session log";
 const BOTH_SOURCE = "claude-code: 1 transcript; codex: 1 session log";
 
@@ -57,6 +57,7 @@ test("jig metrics: a task that ran in Codex, and one that ran in both runtimes",
     "autopilot.runner": "the run's start named no runner (not a run of a set)", change: "the task has no branch and fork point", pr_url: NO_PR, gate: "not a T3 or T4 task with a design",
     external_review: NO_PR, ci: NO_PR, pull_request: NO_PR, cost_usd: "unknown model gpt-6.1-sol", verify: "no jig verify run was recorded for the task",
     subagents: WHY, tool_calls: WHY, after_pr: "no jig task ship was recorded for the task", implement_model: IMPLEMENT_CODEX,
+    context_given: "no jig context resolve of a stage was recorded for the task", start_reread: WHY,
   };
   const common = {
     live: true, class: "T1", depth: "full", route: ["analyze", "implement", "verify", "consolidate"], status: "active", created: "2026-11-27", closed: null, week: isoWeek("2026-11-27"),
@@ -65,6 +66,7 @@ test("jig metrics: a task that ran in Codex, and one that ran in both runtimes",
     findings: { by_severity: { P0: 0, P1: 0, P2: 0, P3: 0 }, by_status: { open: 0, fixed: 0, closed: 0, dismissed: 0 }, by_finder: { review: 0, verify: 0, ci: 0, "pull-request": 0, "after-merge": 0, unknown: 0 }, items: [] },
     implement_model: null, gate: null, change: null, pr_url: null, subagents: null, tool_calls: null, refusals: {}, verify: null, cost_usd: null, cost_note: null,
     ships: { count: 0, repeated: 0, by_cause: { ci: 0, conflict: 0, refused: 0, unknown: 0 }, items: [] }, after_pr: null,
+    context_given: null, start_reread: null,
   };
   const stageRow = (stage: string, from: number): Record<string, unknown> => ({ stage, from: iso(from), to: iso(from + 60), seconds: 60 });
 
