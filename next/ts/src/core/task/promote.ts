@@ -35,7 +35,7 @@ import { taskBase } from "./current.ts";
 import { taskJsonOne } from "./json.ts";
 import { branchTemplate, recordedBranch } from "./template.ts";
 import { ancestor, mergeConflicts, onCiRunner, short, stagingBranchProblems, untestedCount } from "./promote-branch.ts";
-import { mergedIntoBase } from "./promote-merged.ts";
+import { landedHeads, mergedIntoBase } from "./promote-merged.ts";
 import { stateGet, workspaceDir } from "./read.ts";
 import { notesGap, releaseRaise } from "./release.ts";
 import { flowAgrees } from "./ship.ts";
@@ -180,6 +180,35 @@ async function promoteFetch(run: PromoteRun, names: readonly string[]): Promise<
   }
 }
 
+/** `promoteFetch` of the task's branch: the refusal where origin has no such branch, for the caller to judge. */
+async function fetchTaskBranch(run: PromoteRun, branch: string): Promise<JigError | undefined> {
+  try {
+    await promoteFetch(run, [branch]);
+    return undefined;
+  } catch (e) {
+    if (e instanceof JigError && e.code === "not-found") return e;
+    throw e;
+  }
+}
+
+/**
+ * Whether a branch origin no longer has was brought to the base by a merged promotion, as GitLab does when it deletes the
+ * branch it merges. The branch here and the head of its newest pull request into staging are both judged: either may hold
+ * work the other lacks. Without the branch here, as on a runner, that pull request alone; without it too, or with no
+ * answer from the forge, no.
+ */
+async function goneIsInBase(run: PromoteRun, j: { id: string; branch: string; base: string; staging: string; baseSha: string }): Promise<boolean> {
+  const { ctx, forge } = run;
+  const { id, branch, base, staging, baseSha } = j;
+  const landed = await landedHeads(forge, branch, staging);
+  if (landed === undefined) return false;
+  const heads = [await commitOf(ctx, `refs/heads/${branch}`), landed[0] ?? ""].filter((h) => h !== "");
+  for (const sha of heads) {
+    if (!(await mergedIntoBase(ctx, forge, base, baseSha, [{ id, name: branch, sha }])).urls.has(id)) return false;
+  }
+  return heads.length > 0;
+}
+
 /** `_promote_tested_commit`: the tested commit (on origin/<staging>) and the base's commit. */
 export async function testedCommit(ctx: JigCtx, commitArg: string, base: string, staging: string): Promise<{ csha: string; baseSha: string }> {
   const stip = await commitOf(ctx, `refs/remotes/origin/${staging}`);
@@ -205,6 +234,41 @@ export interface PromoteForge {
   forgeKind(): Promise<"github" | "gitlab" | "none">;
 }
 
+/** How switching auto-merge off went: `not-on` where there was nothing to switch off. */
+export type SwitchOff = "off" | "not-on" | "locked" | "failed";
+
+/** The seconds before each further try of a call GitLab answered 405. */
+const RETRY_WAITS = [1, 2];
+
+/** The top-level object of a JSON answer, or undefined. */
+function jsonObject(json: string): Record<string, unknown> | undefined {
+  try {
+    const v: unknown = JSON.parse(json);
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * "<url>\t<title>" of `glab mr list --output json`, by each merge request's own fields: its author comes first in the text,
+ * with a `web_url` of their own. Undefined for an answer that is no list.
+ */
+function gitlabList(json: string): string[] | undefined {
+  let list: unknown;
+  try {
+    list = JSON.parse(json.trim() === "" ? "[]" : json);
+  } catch {
+    return undefined;
+  }
+  if (!Array.isArray(list)) return undefined;
+  return (list as (Record<string, unknown> | null)[]).flatMap((o) => {
+    const url = o?.["web_url"];
+    const title = o?.["title"];
+    return typeof url === "string" ? [`${url}\t${typeof title === "string" ? title.replace(/[\t\n]/g, " ") : ""}`] : [];
+  });
+}
+
 /**
  * What `jig task promote` does at the forge once the pull request is open: the open promotion's state and its auto-merge,
  * the decision and the printing of the merge (adr-20261112-a-promotion-merges-itself-only-where-ci-gates-it). It holds what
@@ -220,7 +284,6 @@ export class PromotionMerge {
   /** The wait before a further read of the pull request: real by default, a test's own in tests. */
   wait: (seconds: number) => Promise<void> = waitSeconds;
   private kind = "";
-  private switchedOff = "";
   private prState = "unknown";
   private prDraft = "false";
   private prHead = "";
@@ -249,8 +312,11 @@ export class PromotionMerge {
     return this.kind;
   }
 
-  /** `_promote_pr_rows <head> <base> <open|all>`: "<url>\t<title>" of the pull requests, newest first. */
-  async prRows(head: string, base: string, state: "open" | "all"): Promise<string[]> {
+  /**
+   * `_promote_pr_rows <head> <base> <open|all>`: "<url>\t<title>" of the pull requests, newest first; undefined where
+   * GitLab gave no list, which is not an empty one.
+   */
+  async prRows(head: string, base: string, state: "open" | "all"): Promise<string[] | undefined> {
     let kind: string;
     try {
       kind = await this.forge.forgeKind();
@@ -264,14 +330,15 @@ export class PromotionMerge {
     if (kind === "gitlab") {
       const args = ["mr", "list", "--source-branch", head, "--target-branch", base, ...(state === "all" ? ["--all"] : []), "--output", "json"];
       const r = await this.forge.glab(args);
-      return glabFields(r.code === 0 ? r.stdout : "", ["web_url", "title"]);
+      return r.code === 0 ? gitlabList(r.stdout) : undefined;
     }
     return [];
   }
 
-  /** `_promote_open_url <head> <base>`: the open pull request from <head> into <base>, or "". */
-  async openUrl(head: string, base: string): Promise<string> {
+  /** `_promote_open_url <head> <base>`: the open pull request from <head> into <base>, "" for none, undefined for no answer. */
+  async openUrl(head: string, base: string): Promise<string | undefined> {
     const rows = await this.prRows(head, base, "open");
+    if (rows === undefined) return undefined;
     const first = rows[0] ?? "";
     const url = first.split("\t")[0] as string;
     return url.startsWith("https://") ? url : "";
@@ -280,10 +347,18 @@ export class PromotionMerge {
   /** `_promote_refuse_untested`: switch auto-merge off on the open promotion first, then refuse. */
   async refuseUntested(code: string, msg0: string, branch: string, base: string): Promise<never> {
     let msg = msg0;
-    this.switchedOff = "";
     const url = await this.openUrl(branch, base);
-    if (url !== "") await this.autoOff(url, `${branch} is not the commit that was tested`);
-    if (this.switchedOff !== "") msg += `\nAuto-merge on ${this.switchedOff} was switched off: it would have merged this into ${base} on green CI.`;
+    if (url === undefined) msg += `\nCould not tell whether a merge request from ${branch} into ${base} is open with auto-merge on; look there yourself.`;
+    else if (url !== "") {
+      const off = await this.autoOff(url, `${branch} is not the commit that was tested`);
+      if (off === "off") msg += `\nAuto-merge on ${url} was switched off: it would have merged this into ${base} on green CI.`;
+      // GitLab's words only: what GitHub is told stays as it was.
+      else if (this.kind === "gitlab") {
+        if (off === "not-on") msg += this.prState === "merged" ? `\n${url} is merged already.` : `\nAuto-merge was not on for ${url}.`;
+        else if (off === "locked") msg += `\nGitLab is already merging ${url}; it cannot be stopped from here.`;
+        else msg += `\nCould not check or switch off auto-merge on ${url}; look at the merge request yourself.`;
+      }
+    }
     throw refuse(code, msg);
   }
 
@@ -300,9 +375,9 @@ export class PromotionMerge {
     const kind = await this.kindOnce();
     if (release !== undefined) {
       const why = `this promotion is a release (${release.file} ${release.old} -> ${release.now})`;
-      await this.autoOff(url, why);
+      const off = await this.autoOff(url, why);
       if (draft) await this.makeDraft(url);
-      this.notOn(why);
+      this.notOnAfter(url, why, off);
       return;
     }
     if (!may) {
@@ -321,8 +396,27 @@ export class PromotionMerge {
     this.mergeReason = why;
   }
 
-  /** `_promote_auto_state <url>`: what the forge says of the pull request; anything unread stays `unknown`. */
+  /** `notOn` after a switch-off: on GitLab, never "not switched on" where auto-merge may still be on. */
+  private notOnAfter(url: string, why: string, off: SwitchOff): void {
+    if (this.kind !== "gitlab" || off === "off" || off === "not-on") return this.notOn(why);
+    const said = off === "locked" ? "GitLab is merging it now" : "look at the merge request and switch it off there";
+    this.out(`auto-merge may still be on ${url} (${why}); ${said}\n`);
+    this.mergeOutcome = "not-switched-on";
+    this.mergeReason = `it may still be on: ${why}`;
+  }
+
+  /** What the forge says of the pull request; GitLab's `locked` lasts while it merges, so it is read again. */
   private async autoState(url: string): Promise<void> {
+    await this.readState(url);
+    for (const w of READ_WAITS) {
+      if (this.prState !== "locked") return;
+      await this.wait(w);
+      await this.readState(url);
+    }
+  }
+
+  /** `_promote_auto_state <url>`: one read; anything unread stays `unknown`. */
+  private async readState(url: string): Promise<void> {
     this.prState = "unknown";
     this.prDraft = "false";
     this.prHead = "";
@@ -351,7 +445,8 @@ export class PromotionMerge {
       const s = glabFields(json, ["state"]).join("\n");
       if (s === "opened") this.prState = "open";
       else if (s === "merged") this.prState = "merged";
-      else if (s === "closed" || s === "locked") this.prState = "closed";
+      else if (s === "closed") this.prState = "closed";
+      else if (s === "locked") this.prState = "locked";
       else return;
       const flat = json.replace(/[ \n]/g, "");
       if (flat.includes('"draft":true') || flat.includes('"work_in_progress":true')) this.prDraft = "true";
@@ -413,7 +508,12 @@ export class PromotionMerge {
       this.out(`auto-merge on ${url}: it merges with a merge commit once ${base}'s required checks pass\n`);
       this.mergeOutcome = "auto-merge-on";
       this.mergeReason = `it merges with a merge commit once ${base}'s required checks pass`;
-    } else this.notOn("the forge did not confirm it");
+    } else if (this.prState === "locked") {
+      this.out(`auto-merge on ${url}: GitLab is merging it now\n`);
+      this.mergeOutcome = "auto-merge-on";
+      this.mergeReason = "GitLab is merging it now";
+    } else if (this.prState === "unknown") this.notOnAfter(url, "the forge did not confirm it", "failed");
+    else this.notOn("the forge did not confirm it");
   }
 
   /**
@@ -436,8 +536,16 @@ export class PromotionMerge {
       this.mergeReason = "the pull request is merged";
       return false;
     }
+    if (this.prState === "locked") {
+      this.out(`GitLab is merging ${url} now; nothing to switch on\n`);
+      this.mergeOutcome = "auto-merge-already-on";
+      this.mergeReason = "GitLab is merging it now";
+      return false;
+    }
     if (this.prState !== "open") {
-      this.notOn("could not read the pull request");
+      // Unread, and an earlier run may have switched auto-merge on.
+      if (this.prState === "unknown") this.notOnAfter(url, "could not read the pull request", "failed");
+      else this.notOn("could not read the pull request");
       return false;
     }
     if (this.prDraft === "true") {
@@ -446,15 +554,14 @@ export class PromotionMerge {
     }
     if (this.prHead !== "" && this.prHead !== tip) {
       const why = `the pull request is at ${this.prHead}, not at the promoted ${tip}`;
-      if (this.prAuto === "on") await this.autoOff(url, why);
-      this.notOn(why);
+      if (this.prAuto === "on") this.notOnAfter(url, why, await this.autoOff(url, why));
+      else this.notOn(why);
       return false;
     }
     if (this.prAuto === "on") {
       const why = this.kind === "gitlab" ? await this.unsquash(glabIid(url)) : "";
       if (why !== "") {
-        await this.autoOff(url, why);
-        this.notOn(why);
+        this.notOnAfter(url, why, await this.autoOff(url, why));
         return false;
       }
       this.out(`auto-merge on ${url} (already on)\n`);
@@ -491,14 +598,16 @@ export class PromotionMerge {
     if (!(await this.autoKnown(url, tip))) return;
     const iid = glabIid(url);
     const p = await this.forge.glab(["api", "projects/:id"]);
+    const settings = jsonObject(p.stdout);
+    if (settings === undefined) return this.notOn("could not read the project's merge settings");
     const project = p.stdout.replace(/[ \n]/g, "");
-    if (project === "") return this.notOn("could not read the project's merge settings");
     if (!project.includes('"only_allow_merge_if_pipeline_succeeds":true')) {
       return this.notOn("the project does not require a successful pipeline to merge, so auto-merge would merge at once");
     }
-    if (!project.includes('"allow_merge_on_skipped_pipeline":false')) {
-      return this.notOn("the project lets a skipped pipeline count as a success, so auto-merge could merge with nothing checked");
-    }
+    // GitLab answers null until somebody sets it, and holds a skipped pipeline then too.
+    const skipped = settings["allow_merge_on_skipped_pipeline"];
+    if (skipped === true) return this.notOn("the project lets a skipped pipeline count as a success, so auto-merge could merge with nothing checked");
+    if (skipped !== false && skipped !== null) return this.notOn("could not read whether the project lets a skipped pipeline count as a success");
     const mm = /.*"merge_method":"([^"]*)".*/.exec(project)?.[1] ?? "";
     const so = /.*"squash_option":"([^"]*)".*/.exec(project)?.[1] ?? "";
     if (!["merge:never", "merge:default_off"].includes(`${mm}:${so}`)) {
@@ -506,26 +615,49 @@ export class PromotionMerge {
     }
     const why = await this.unsquash(iid);
     if (why !== "") return this.notOn(why);
-    const m = await this.forge.glab(["mr", "merge", iid, "--auto-merge", "--sha", tip, "--yes"]);
-    if (m.code !== 0) return this.notOn(`the forge refused: ${errorLine(chomp(`${m.stdout}${m.stderr}`))}`);
+    const ask = ["mr", "merge", iid, "--auto-merge", "--sha", tip, "--yes"];
+    let m = await this.forge.glab(ask);
+    // Right after a merge request opens or is pushed to, GitLab may answer 405 once. Ask again only for what was judged.
+    for (const w of RETRY_WAITS) {
+      if (m.code === 0 || !/\b405\b/.test(`${m.stdout}${m.stderr}`)) break;
+      await this.wait(w);
+      await this.autoState(url);
+      if (this.prState !== "open" || this.prAuto === "on" || this.prHead !== tip) break;
+      m = await this.forge.glab(ask);
+    }
+    if (m.code !== 0) {
+      // A call that failed may still have reached GitLab (a timeout, a 502): what the merge request reads now is what
+      // happened, and auto-merge on at another head was not tested.
+      await this.autoState(url);
+      const refused = `the forge refused: ${errorLine(chomp(`${m.stdout}${m.stderr}`))}`;
+      if (this.prState === "unknown") return this.notOnAfter(url, refused, "failed");
+      if (this.prState === "open" && this.prAuto === "on" && this.prHead !== tip) {
+        const moved = `the pull request is at ${this.prHead}, not at the promoted ${tip}`;
+        return this.notOnAfter(url, moved, await this.autoOff(url, moved));
+      }
+      const took = this.prState === "merged" || this.prState === "locked" || this.prAuto === "on";
+      if (!took) return this.notOn(refused);
+    }
     await this.autoSettled(url, "the target branch");
   }
 
   /** `_promote_auto_off <url> <why>`: switch auto-merge off where the forge says it is on; a failure is a warning. */
-  async autoOff(url: string, why: string): Promise<void> {
+  async autoOff(url: string, why: string): Promise<SwitchOff> {
     const kind = await this.kindOnce();
     await this.autoState(url);
-    if (this.prState !== "open" || this.prAuto !== "on") return;
+    if (this.prState === "locked") return "locked";
+    if (this.prState === "unknown") return "failed";
+    if (this.prState !== "open" || this.prAuto !== "on") return "not-on";
     let r;
     if (kind === "github") r = await this.forge.gh(["pr", "merge", url, "--disable-auto"], true);
     else if (kind === "gitlab") r = await this.forge.glab(["api", "-X", "POST", `projects/:id/merge_requests/${glabIid(url)}/cancel_merge_when_pipeline_succeeds`]);
-    else return;
+    else return "failed";
     if (r.code !== 0) {
       warn(this.err, `${WHO}: could not switch auto-merge off on ${url} (${why}): ${errorLine(chomp(`${r.stdout}${r.stderr}`))}; switch it off by hand`);
-      return;
+      return "failed";
     }
-    this.switchedOff = url;
     this.out(`auto-merge switched off on ${url}: ${why}\n`);
+    return "off";
   }
 
   /** `_promote_make_draft <url>`: a major release found on a promotion opened before becomes a draft. */
@@ -808,7 +940,7 @@ export async function judgePromotion(
       if (push && (osha === "" || !(await ancestor(ctx, s, osha)))) note = " (not pushed)";
       list += `\n  ${chomp((await gitOut(ctx, ["log", "-1", "--format=%h %s", s])).text)}${note}`;
     }
-    const openUrl = await m.openUrl(branch, base);
+    const openUrl = (await m.openUrl(branch, base)) ?? "";
     return m.refuseUntested(
       "behind-staging",
       `${who}: ${branch} has commit(s) of its own that the tested commit ${sh} does not have:${list}\nA fix made after the test must be tested before it reaches ${base}: ship it to ${staging} and run again after the test.` +
@@ -824,7 +956,7 @@ export async function judgePromotion(
   const conflicts = await mergeConflicts(ctx, baseSha, tip);
   if (conflicts === undefined) throw refuse("failed", `${who}: could not try the merge of ${branch} into ${base} here`);
   if (conflicts.length > 0) {
-    const openUrl = await m.openUrl(branch, base);
+    const openUrl = (await m.openUrl(branch, base)) ?? "";
     return {
       kind: "conflict",
       said: openUrl !== "" ? `pr ${openUrl} (already open)\n` : "",
@@ -959,7 +1091,7 @@ export async function sendPromotion(run: PromoteRun, m: PromotionMerge, s: Promo
   }
   let stagingUrl = "";
   let stagingTitle = "";
-  const srows = await m.prRows(branch, staging, "all");
+  const srows = (await m.prRows(branch, staging, "all")) ?? [];
   if (srows.length > 0) {
     const line = srows[0] as string;
     const tab = line.indexOf("\t");
@@ -1068,7 +1200,8 @@ class Promotion {
     await fullHistory(ctx);
 
     // 5. Fresh refs, refused when one cannot be had, and the flow the base branch names.
-    await promoteFetch(run, [base, staging, branch]);
+    await promoteFetch(run, [base, staging]);
+    const gone = await fetchTaskBranch(run, branch);
     const noEpics = await fetchEpics(forge);
     if (noEpics !== "") {
       throw refuse("failed", `${who}: could not fetch the epic branches from origin, so whether ${id} belongs to one cannot be told. Nothing was pushed and no pull request opened; fix the fetch and run again.\n${noEpics}`);
@@ -1078,6 +1211,12 @@ class Promotion {
     // 6. The tested commit.
     const { csha, baseSha } = await testedCommit(ctx, commitArg, base, staging);
     this.tested = csha;
+    if (gone !== undefined) {
+      if (!(await goneIsInBase(run, { id, branch, base, staging, baseSha }))) throw gone;
+      out(`${who}: ${branch} is already in ${base}; nothing to promote\n`);
+      this.inBase = true;
+      return;
+    }
     const sh = await short(ctx, csha);
     out(`${who}: tested commit ${sh} of ${staging}\n`);
 

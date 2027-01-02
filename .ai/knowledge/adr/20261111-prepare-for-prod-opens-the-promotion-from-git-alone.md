@@ -7,7 +7,7 @@ domains:
   - task
 paths: []
 summary: Why jig task promote runs from git and the forge alone, tells a CI runner by CI, refuses against the tested staging commit, finds its pull request by head and base, and hands a conflict with the base to a person.
-reviewed_at: 2026-12-14
+reviewed_at: 2027-01-02
 ---
 # "Prepare for prod" opens the promotion from git alone, and hands a conflict with the base to a person
 
@@ -228,3 +228,9 @@ Four answers to the review of the release pull request:
   holds for landing on staging (common.sh, `merge-commit`).
 
 > **Amended 2026-12-14** (adr-20261214-work-on-staging-is-told-by-content-where-ancestry-is-silent). "In the tested commit" is told by content where ancestry is silent. "Not yet in the base" under `--all` is told by ancestry, then by the merged pull requests of the forge, never by content. `--all` also leaves out the tasks an epic branch on origin holds. The limitation that `--all` must not run while an epic is on staging is gone.
+
+> **Amended 2027-01-02** (JIG-5-staging-flow-field-check). GitLab deletes a task's branch when it merges the promotion, so
+> a branch origin lacks is no longer refused before the forge is asked. It is `already in <base>` only where the forge
+> has a merged pull request of this repository into the base, as `--all` reads it, that holds the branch here and the
+> head of its newest pull request into staging: either may hold work the other lacks. Without a branch here, as on a
+> runner, that head alone, and without it too, or without an answer, the refusal stays.

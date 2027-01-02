@@ -708,6 +708,7 @@ export class Landing {
     if (state === "merged") {
       this.out(`${id} is already on ${staging} (${pr} merged)\n`);
       this.outcome = "already-landed";
+      await this.seeStaging(who, staging);
       return "already";
     }
     if (state === "closed") throw this.refuse("pull-request-closed", `${who}: ${pr} is closed; ship ${id} again to open a new pull request into ${staging}`);
@@ -818,6 +819,19 @@ export class Landing {
     await this.push(who, id, tree, staging, sha, pr);
   }
 
+  /**
+   * Fetch the staging branch a merge at the forge moved, so that the task reads as on it at once; a fetch that fails
+   * changes nothing of the landing.
+   */
+  private async seeStaging(who: string, staging: string): Promise<void> {
+    try {
+      await this.forge.originAccount(who, "read");
+      await this.forge.fetchFresh([staging]);
+    } catch {
+      // The merge is done either way; the next fetch sees it.
+    }
+  }
+
   /** `_land_on_forge <who> <id> <pr> <sha> <staging>`: the forge merges the pull request, with a merge commit. */
   private async onForge(who: string, id: string, pr: string, sha: string, staging: string): Promise<void> {
     let lines = "";
@@ -848,6 +862,7 @@ export class Landing {
       this.outcome = "landed";
       removeQuiet(this.agreedFile(id));
       await forgeCacheNote(this.ctx, { state: "merged", url: pr, head: this.branchOf(id), base: staging });
+      await this.seeStaging(who, staging);
       this.out(`landed ${pr} on ${staging} (merged on the forge)\n`);
       if (this.without !== "" || this.asked !== "") await this.comment(who, id, pr, staging, "");
     }

@@ -37,21 +37,34 @@ function lines(s: string): string[] {
   return s.split("\n").filter((l) => l !== "");
 }
 
-/** The merged pull requests into <base>, all or those from <head>, a fork's left out; or why the forge gave none. */
-async function ask(forge: Forge, kind: string, base: string, head: string): Promise<{ rows: Row[]; full: boolean } | { why: string }> {
+/** The pull requests into <base>, merged or all, every head or <head>, a fork's left out; or why the forge gave none. */
+async function ask(forge: Forge, kind: string, base: string, head: string, state: "merged" | "all" = "merged"): Promise<{ rows: Row[]; full: boolean } | { why: string }> {
   const github = kind === "github";
   const from = head === "" ? [] : [github ? "--head" : "--source-branch", head];
   const r = github
     ? await forge.gh(
-        ["pr", "list", "--state", "merged", "--base", base, ...from, "--limit", String(GITHUB_LIMIT), "--json", "headRefName,headRefOid,url,isCrossRepository", "--jq", '.[] | "\\(.headRefName)\\t\\(.headRefOid)\\t\\(.url)\\t\\(.isCrossRepository)"'],
+        ["pr", "list", "--state", state, "--base", base, ...from, "--limit", String(GITHUB_LIMIT), "--json", "headRefName,headRefOid,url,isCrossRepository", "--jq", '.[] | "\\(.headRefName)\\t\\(.headRefOid)\\t\\(.url)\\t\\(.isCrossRepository)"'],
         true,
       )
-    : await forge.glab(["mr", "list", "--merged", "--target-branch", base, ...from, "--per-page", String(GITLAB_LIMIT), "--output", "json"]);
+    : await forge.glab(["mr", "list", `--${state}`, "--target-branch", base, ...from, "--per-page", String(GITLAB_LIMIT), "--output", "json"]);
   if (r.code !== 0) return { why: errorLine(`${r.stderr}${r.stdout}`.trim()) || "it gave no reason" };
   const listed = github ? githubRows(r.stdout) : gitlabRows(r.stdout);
   if (listed === undefined) return { why: "its answer could not be read" };
   // A fork may have a branch of the same name: what does not say that it is of this repository is not taken for it.
   return { rows: listed.filter((l) => l.ours && /^[0-9a-f]{40,64}$/.test(l.commit)), full: listed.length >= (github ? GITHUB_LIMIT : GITLAB_LIMIT) };
+}
+
+/** The heads of the pull requests from <head> into <base>, newest first, whatever their state; undefined for no answer. */
+export async function landedHeads(forge: Forge, head: string, base: string): Promise<string[] | undefined> {
+  let kind: string;
+  try {
+    kind = await forge.forgeKind();
+  } catch {
+    return undefined;
+  }
+  if (kind !== "github" && kind !== "gitlab") return undefined;
+  const a = await ask(forge, kind, base, head, "all");
+  return "why" in a ? undefined : a.rows.filter((r) => r.head === head).map((r) => r.commit);
 }
 
 function githubRows(out: string): (Row & { ours: boolean })[] {

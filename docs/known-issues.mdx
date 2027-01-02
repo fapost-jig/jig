@@ -113,37 +113,6 @@ ignored files in it, may be gone before Jig removes it.
 **What to do instead.** Watch the sidebar on the first set you hand over this way, or keep
 `autopilot.runner` at `subagent`, the default.
 
-{/* Closed by task merge-promotion-findings: removed once a run with git.promote_merge: auto against a real GitLab project confirms the path. */}
-### Auto-merge of a promotion has not been tried against a real GitLab project
-
-**What you see.** Nothing different, as far as is known. With `git.promote_merge: auto` on GitLab,
-`jig task promote` reads the project with `glab api projects/:id` and switches auto-merge on with
-`glab mr merge <iid> --auto-merge --sha <commit> --yes`; this has only been tried against a
-stand-in. Older `glab` versions without `--auto-merge` refuse the flag.
-
-**What it costs.** The command says `auto-merge not switched on: the forge refused: …` and the merge
-stays yours, or, if GitLab reads the answer differently, Jig may say auto-merge is not confirmed
-while it is on.
-
-**What to do instead.** Look at the merge request after the first promotion with `auto`, and keep
-`glab` up to date.
-
-{/* Closed by task staging-flow-field-check: removed once a run against a real GitLab project confirms the path. */}
-### "Prepare for prod" has not been tried against a real GitLab project
-
-**What you see.** Nothing different, as far as is known. On GitLab, `jig task promote` looks up the
-promotion and the staging merge request with `glab mr list --source-branch … --target-branch …`
-(and `--all` for the staging one). Only GitHub has been checked against real projects; on GitLab the
-answers are read the same way but have only been tried against a stand-in. Whether GitLab marks a
-staging merge request merged once its branch is in the staging branch is not checked either.
-
-**What it costs.** If `glab` answers differently, the command may not find a promotion that is
-already open and try to open a second one, which GitLab refuses, or the pull request may get the
-latest commit's subject as its title instead of the staging merge request's.
-
-**What to do instead.** Check the merge request list on GitLab after the first promotion, and give
-the title yourself with `--title` if it is not the one you want.
-
 {/* Closed by the sweep that takes finding F7 of JIG-59-ship-deferred-findings (deferred): removed once `jig task merge-pr` fetches the pull request's head before judging it. */}
 ### `jig task merge-pr` can refuse a change of the git flow
 
@@ -155,27 +124,20 @@ flow itself when its pull request got a commit on the forge that your clone does
 **What to do instead.** Run `git fetch` and try again, or merge it yourself with
 `jig task merge-pr <id> --by human`.
 
-{/* Closed by task staging-flow-field-check: removed once each assumption below is confirmed on a real project, or becomes an entry or a fix of its own. */}
-### The staging flow has run on one real project, on GitHub only
+{/* No task closes this yet (it needs a CI token, a protected staging branch and a private GitHub repository to try things in); whoever files one names it here. Removed once a CI job with a forge token has promoted a task, a protected staging branch has refused a landing's push, and a conflicting landing and an auto-merge of a promotion have been seen on GitHub. */}
+### Parts of the staging flow have not been tried live
 
-**What you see.** Nothing different, as far as is known. One project on GitHub has taken two tasks
-through the staging flow, staging to the main branch (a trial by the maintainers, 2026-12-14 and
-15, on a build of the 1.0 work before the release commit). Everything else about the flow is
-proven by tests with a stand-in forge, and rests on assumptions no real project has checked yet:
-that a team's staging branch takes the direct push a conflicting landing makes; that a push of a
-merge holding a pull request's head into its base marks the pull request merged (believed true of
-GitHub, not checked); that a CI runner can run `jig task promote` with `git`, `gh` or `glab` and a
-forge token; and that the forge offers the auto-merge `git.promote_merge: auto` relies on. GitLab's
-staging and promotion paths are in the entries above.
-What 1.8.0 adds has run only in tests: naming the files staging already changed, and holding the pull request of a task
-that renames the main branch.
+**What you see.** Nothing different, as far as is known. Tasks have gone through the flow on a real project on GitHub
+and on a throwaway one on GitLab, where a landing with a conflict was pushed directly and its merge request read as
+merged, and a promotion merged itself. Not seen live: `jig task promote` in a real CI job with a forge token (the same
+command ran from a fresh clone with `CI` set), a protected staging branch that refuses the push of a landing, and, on
+GitHub, a pull request marked merged by such a push (GitHub's documentation says it is) and auto-merge of a promotion.
 
-**What it costs.** If one does not hold, a step stops where it would go on: a landing push is
-refused, a CI job cannot promote, or a pull request stays open and the task stays parked for
-`review`.
+**What it costs.** If one does not hold, a step stops where it would go on: a CI job cannot promote, or a pull request
+stays open and the task stays parked for `review`.
 
-**What to do instead.** Watch the first tasks through the flow: the pull request on the forge after
-a conflicting landing, and the first promotion from your pipeline. Each stop says what to do by hand.
+**What to do instead.** Watch the first promotion from your pipeline, and the pull request after the first landing with
+a conflict. Each stop says what to do by hand.
 
 {/* No task closes this yet (it needs a second GitLab account and a paid plan); whoever files one names it here. Removed once each path below has run on a real project. */}
 ### Some GitLab review and merge paths have not run on a real project
