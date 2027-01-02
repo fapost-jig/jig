@@ -24,6 +24,7 @@ import { copyProject, coreCtx, git, keepStray, prototype, writeFile } from "./ki
 import type { CoreCtx, CoreCtxOpts, ForgeAnswer, ForgeRule, TestCtx } from "./kit.ts";
 import { cleanEnv, proc, tmpDir } from "./helpers.ts";
 import { gitEnv } from "./kit.ts";
+import { glabError } from "./forge-stub.ts";
 
 export const PR7 = "https://github.com/example/example/pull/7";
 export const PR5 = "https://github.com/example/example/pull/5";
@@ -91,6 +92,9 @@ export class PromoForge {
   glabMergeLog: string[] = [];
   glabUpdateLog: string[] = [];
   glabApiLog: string[] = [];
+  /** Each `PUT` on a merge request, and whether the forge refuses it. */
+  glabPutLog: string[] = [];
+  glabPutFail = false;
   /** The merged pull requests into main, newest first; `mergedFail`: the forge does not answer that question. */
   merged: { head: string; commit: string; url: string; fork?: boolean }[] = [];
   mergedFail = false;
@@ -222,6 +226,12 @@ export class PromoForge {
         this.glabUpdateLog.push(args.slice(2).join(" "));
         return ok0("");
       case "api -X":
+        if (/^PUT projects\/:id\/merge_requests\/\d+ /.test(args.slice(2).join(" "))) {
+          this.glabPutLog.push(args.slice(2).join(" "));
+          if (this.glabPutFail) return fail(1, glabError("403 Forbidden."));
+          this.glabMr = (this.glabMr ?? DEFAULT_MR).replace('"squash":true', '"squash":false');
+          return ok0("{}\n");
+        }
         if (!/^POST projects\/:id\/merge_requests\/\d+\/cancel_merge_when_pipeline_succeeds$/.test(args.slice(2).join(" "))) return stray("glab", args);
         this.glabApiLog.push(line);
         this.glabMr = DEFAULT_MR;

@@ -175,7 +175,8 @@ is on, it is the level that counts.
   requested reviewer has not looked reads `not approved (waiting for bob)`, and changes requested by
   anyone win over everything. On GitHub a reviewer who only commented counts as answered, as GitHub
   itself counts it; on GitLab a reviewer counts once they approved, and approval rules that want
-  more approvals wait too.
+  more approvals wait too. On GitLab, changes a reviewer requested also read as waiting for their
+  answer.
 - **Who reviews** is chosen for each task, never kept in a setting. Before the ship your agent asks
   you one question with the three or four people who reviewed most of the recent pull requests into
   staging (`jig pr reviewers` lists them; with no such history, everyone the repository may ask),
@@ -203,6 +204,8 @@ is on, it is the level that counts.
 
 The resolution lives on the staging branch only: the task's own branch stays as it was, ready to
 go to production without anyone else's work.
+
+On GitLab, the merge request keeps the branch and is not squashed. A merge request the ship opens into staging is created to keep the task's branch after the merge, which "prepare for prod" needs, and before landing Jig turns off "Delete source branch" and "Squash commits" on it.
 
 ### Landing by your CI
 

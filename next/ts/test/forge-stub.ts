@@ -17,6 +17,24 @@ type T = { after(fn: () => void): void };
 const run0 = (stdout: string): ForgeAnswer => ({ code: 0, stdout });
 const fail = (code: number, stderr: string): ForgeAnswer => ({ code, stderr });
 
+/** An error as glab prints it: framed, the word ERROR on a line of its own and the text wrapped under it. */
+export const glabError = (...lines: string[]): string => `              \n   ERROR  \n              \n${lines.map((l) => `  ${l.padEnd(100)}\n`).join("")}    \n`;
+
+/** What glab prints for a merge GitLab refuses: the status, never the reason. */
+export const GL_405 = glabError("All attempts fail:", "#1: PUT https://gitlab.example/api/v4/projects/example%2Fexample/merge_requests/99/merge: 405 {message: 405", "Method Not Allowed}.");
+
+/** The values of `detailed_merge_status` under which the fake refuses `mr merge`. */
+const GL_REFUSES = ["need_rebase", "discussions_not_resolved", "conflict", "draft_status"];
+
+/** What one `mr view` answers otherwise than the fields say: a forge that has not caught up yet. */
+export interface GlabView {
+  readonly status?: string;
+  readonly conflicts?: string;
+  readonly sha?: string;
+  readonly pipeline?: string;
+  readonly pipelineSha?: string;
+}
+
 /** The answers of `gh` and `glab`, one field for each file the bash stubs read, and what they recorded. */
 export class Stub {
   // gh
@@ -55,6 +73,24 @@ export class Stub {
   glabDraft = "false";
   /** What `mr list` answers: a JSON list of the merge requests open from the head ("[]" is none). */
   glabExisting = "[]";
+  /** `detailed_merge_status`. */
+  glabStatus = "mergeable";
+  /** What the merge request itself says of squashing and of removing its source branch. */
+  glabSquash = false;
+  glabRemoveBranch = false;
+  /** The project's `remove_source_branch_after_merge`: what a merge request is created with when the flag says nothing. */
+  glabProjectRemoves = false;
+  /** The answers of the next `mr view`s, one each. */
+  glabViews: GlabView[] = [];
+  /** The jobs of the head pipeline. */
+  glabJobs = "[]";
+  /** The exit code of a `PUT` on the merge request. */
+  glabPutRc = 0;
+  /** Each `PUT` on the merge request: its `-F` fields. */
+  glabPuts: string[] = [];
+  /** What the merge did: whether it squashed, whether the source branch went. Unset while nothing is merged. */
+  glabSquashed: boolean | undefined;
+  glabBranchGone: boolean | undefined;
   /** The exit code of `pr ready` and of `pr edit` (0 is success). */
   readyRc = 0;
   editRc = 0;
@@ -175,12 +211,15 @@ export class Stub {
         return run0("");
       case "mr create":
         this.glabCreateArgv = `${args.slice(2).join("\n")}\n`;
+        this.glabRemoveBranch = !args.includes("--remove-source-branch=false") && (this.glabProjectRemoves || args.includes("--remove-source-branch"));
         return run0("https://gitlab.example/example/example/-/merge_requests/99\n");
       case "mr view": {
-        const pipe =
-          this.pipeline === "null" ? "null" : `{"id":5,"sha":"${this.pipelineSha ?? head}","status":"${this.pipeline}","user":{"id":1,"state":"active"}}`;
+        const v = this.glabViews.shift() ?? {};
+        const sha = v.sha ?? head;
+        const state = v.pipeline ?? this.pipeline;
+        const pipe = state === "null" ? "null" : `{"id":5,"sha":"${v.pipelineSha ?? this.pipelineSha ?? head}","status":"${state}","user":{"id":1,"state":"active"}}`;
         return run0(
-          `{"iid":99,"state":"opened","target_branch":"${this.base}","author":{"id":1,"username":"me"},"draft":${this.glabDraft},"has_conflicts":${this.conflicts},"sha":"${head}","reviewers":${this.reviewers},"head_pipeline":${pipe}}\n`,
+          `{"iid":99,"state":"${this.glabBranchGone === undefined ? "opened" : "merged"}","target_branch":"${this.base}","author":{"id":1,"username":"me"},"draft":${this.glabDraft},"detailed_merge_status":"${v.status ?? this.glabStatus}","has_conflicts":${v.conflicts ?? this.conflicts},"squash":${this.glabSquash},"force_remove_source_branch":${this.glabRemoveBranch},"sha":"${sha}","reviewers":${this.reviewers},"head_pipeline":${pipe}}\n`,
         );
       }
       case "api user":
@@ -206,17 +245,34 @@ export class Stub {
         return run0("");
       case "api projects/:id/merge_requests/99/approvals":
         return run0(`${this.approvals}\n`);
+      case "api projects/:id/pipelines/5/jobs?per_page=100":
+        return run0(`${this.glabJobs}\n`);
+      case "api -X": {
+        if (args[2] !== "PUT" || args[3] !== "projects/:id/merge_requests/99") break;
+        const fields = args.slice(4).filter((a) => a !== "-F");
+        this.glabPuts.push(fields.join(" "));
+        if (this.glabPutRc !== 0) return fail(this.glabPutRc, glabError("403 Forbidden."));
+        for (const kv of fields) {
+          if (kv === "squash=false") this.glabSquash = false;
+          if (kv === "remove_source_branch=false") this.glabRemoveBranch = false;
+        }
+        return run0("{}\n");
+      }
       case "api projects/:id": {
         const [mm = "merge", so = "default_off"] = this.project.split(/\s+/);
         return run0(`{"id":1,"namespace":{"id":2,"kind":"group"},"merge_method":"${mm}","squash_option":"${so}"}\n`);
       }
       case "mr merge":
         this.glabMergeArgv = `${args.slice(2).join("\n")}\n`;
-        return this.glabMergeRc === 0 ? run0("") : fail(this.glabMergeRc, "ERROR: 405 Method Not Allowed\n");
+        if (this.glabMergeRc !== 0 || GL_REFUSES.includes(this.glabStatus)) return fail(this.glabMergeRc || 1, GL_405);
+        this.glabSquashed = this.glabSquash || args.includes("--squash");
+        this.glabBranchGone = this.glabRemoveBranch;
+        return run0("");
       default:
-        keepStray("glab", args);
-        return fail(1, `glab stub: unexpected call: ${args.join(" ")}\n`);
+        break;
     }
+    keepStray("glab", args);
+    return fail(1, `glab stub: unexpected call: ${args.join(" ")}\n`);
   }
 }
 

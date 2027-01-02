@@ -40,6 +40,80 @@ export function firstLine(s: string): string {
   return "";
 }
 
+/**
+ * The reason in what a forge CLI printed. glab frames its error: the word `ERROR` on a line of its own, then the text,
+ * wrapped. Anything else is `firstLine`.
+ */
+export function errorLine(s: string): string {
+  const lines = s.split("\n").map((l) => l.trim());
+  const at = lines.indexOf("ERROR");
+  if (at < 0) return firstLine(s);
+  const said: string[] = [];
+  for (const l of lines.slice(at + 1)) {
+    if (l !== "") said.push(l);
+    else if (said.length > 0) break;
+  }
+  return said.length > 0 ? said.join(" ") : firstLine(s);
+}
+
+/** A value of GitLab's `detailed_merge_status` that holds a merge back: the blocker it is, and why, in words. */
+export interface GlabHold {
+  readonly code: "merge-blocked" | "not-approved";
+  readonly why: string;
+}
+
+const blocked = (why: string): GlabHold => ({ code: "merge-blocked", why });
+const unapproved = (why: string): GlabHold => ({ code: "not-approved", why });
+
+// Listed one by one: a status this Jig does not know holds nothing back. Conflicts and drafts have codes of their own, and
+// the passing states (checking, unchecked, preparing, approvals_syncing) are a mergeability not known yet.
+const GL_HOLDS: ReadonlyMap<string, GlabHold> = new Map([
+  ["need_rebase", blocked("the branch is behind its base and the project merges only a rebased one; rebase it")],
+  ["discussions_not_resolved", blocked("it has unresolved discussions; resolve them on the merge request")],
+  ["ci_must_pass", blocked("the project requires a successful pipeline")],
+  ["ci_still_running", blocked("its pipeline is still running")],
+  ["status_checks_must_pass", blocked("external status checks have not passed")],
+  ["merge_request_blocked", blocked("another merge request blocks it")],
+  ["merge_time", blocked("it may not be merged before its set time")],
+  ["security_policy_violations", blocked("a security policy is not satisfied")],
+  ["security_policy_pipeline_check", blocked("a security policy waits for the pipelines of the head commit")],
+  ["jira_association_missing", blocked("its title or description names no Jira issue")],
+  ["title_regex", blocked("its title does not match the project's pattern")],
+  ["locked_paths", blocked("it changes files another user locked")],
+  ["locked_lfs_files", blocked("it changes LFS files another user locked")],
+  ["commits_status", blocked("its source branch is missing or has no commits")],
+  ["not_approved", unapproved("it still needs an approval")],
+  ["requested_changes", unapproved("a reviewer requested changes")],
+]);
+
+/** What GitLab's status says holds the merge back, or undefined. */
+export function glabHold(status: string): GlabHold | undefined {
+  return GL_HOLDS.get(status);
+}
+
+/**
+ * CI of the commit <sha> as the `head_pipeline` of a merge request's JSON says it. A pipeline of another commit is not the
+ * head's yet: pending.
+ */
+export function glabPipeline(view: string, sha: string): "green" | "red" | "pending" | "none" {
+  const obj = /"head_pipeline":\s*\{([^}]*)/.exec(view.replace(/\n/g, " "))?.[1];
+  if (obj === undefined) return "none";
+  const status = /"status":\s*"([^"]*)"/.exec(obj)?.[1] ?? "unknown";
+  if ((/"sha":\s*"([^"]*)"/.exec(obj)?.[1] ?? "-") !== sha) return "pending";
+  if (status === "success") return "green";
+  if (status === "failed" || status === "canceled" || status === "canceling") return "red";
+  return status === "skipped" ? "none" : "pending";
+}
+
+/** How a forge that has not worked an answer out yet is asked again: seconds between looks, and how many looks more. */
+export interface MergeWait {
+  readonly step: number;
+  readonly tries: number;
+}
+
+/** GitLab works mergeability out only once asked, in about a second. */
+export const MERGE_WAIT: MergeWait = { step: 1, tries: 10 };
+
 /** What a ship's pull request carries besides its title and body (`jig_ship_pr`'s <draft>, <match-base>, <reviewers>). */
 export interface ShipPrOpts {
   readonly draft?: boolean;
@@ -47,6 +121,8 @@ export interface ShipPrOpts {
   readonly syncDraft?: boolean;
   /** Only a pull request from the head into the base counts as already open. */
   readonly match?: boolean;
+  /** GitLab: a merge request opened now keeps its source branch after the merge, whatever the project's setting says. */
+  readonly keepSource?: boolean;
   /** Logins, comma-separated, already resolved: requested on a pull request this call opens, never on one already open. */
   readonly reviewers?: string;
   /** Told when the pull request was already open: `reviewers` were not requested, and the caller asks them itself. */
@@ -83,6 +159,7 @@ export class Forge {
 
   readonly ctx: JigCtx;
   readonly deadline: NetDeadline;
+  mergeWait: MergeWait = MERGE_WAIT;
 
   constructor(ctx: JigCtx, deadline: NetDeadline, sink: Lines) {
     this.ctx = ctx;
@@ -641,7 +718,7 @@ export class Forge {
       }
       return url;
     }
-    const r = await net(this.ctx, this.deadline, "glab", ["mr", "create", "--target-branch", base, "--source-branch", head, "--title", title, "--description", desc, ...extra], {
+    const r = await net(this.ctx, this.deadline, "glab", ["mr", "create", "--target-branch", base, "--source-branch", head, "--title", title, "--description", desc, ...extra, ...(o.keepSource === true ? ["--remove-source-branch=false"] : [])], {
       cwd: this.ctx.root,
     });
     const out = chomp(both(r));
@@ -666,9 +743,11 @@ export class Forge {
 
   /**
    * `jig_ship_merge <who> <url> <sha> <any|merge-commit>`: merge the pull request only as <sha>, once its checks passed
-   * within agent.ci_timeout minutes. Prints `merged <url>` or `not merged: <reason>`.
+   * within agent.ci_timeout minutes. Prints `merged <url>` or `not merged: <reason>`. On GitLab the merge request's own
+   * settings win over the merge command's flags, so one that would squash a merge that keeps its ancestry, or with
+   * <keepSource> remove the branch, is set right first.
    */
-  async shipMerge(who: string, url: string, sha: string, policy: "any" | "merge-commit", p: Lines, lastCheck?: LastCheck): Promise<MergeAnswer> {
+  async shipMerge(who: string, url: string, sha: string, policy: "any" | "merge-commit", p: Lines, lastCheck?: LastCheck, keepSource = false): Promise<MergeAnswer> {
     this.lastCheck = lastCheck;
     this.outward(who);
     const t = this.ciTimeout();
@@ -687,7 +766,7 @@ export class Forge {
       await this.ghRequire("merge");
       return this.mergeGithub(url, sha, policy, timeout, p);
     }
-    return this.mergeGitlab(url, sha, policy, timeout, p);
+    return this.mergeGitlab(url, sha, policy, timeout, p, keepSource);
   }
 
   private async mergeGithub(url: string, sha: string, policy: string, timeout: number, p: Lines): Promise<MergeAnswer> {
@@ -736,7 +815,7 @@ export class Forge {
     return { merged: true, code: "" };
   }
 
-  private async mergeGitlab(url: string, sha: string, policy: string, timeout: number, p: Lines): Promise<MergeAnswer> {
+  private async mergeGitlab(url: string, sha: string, policy: string, timeout: number, p: Lines, keepSource: boolean): Promise<MergeAnswer> {
     const iid = glabIid(url);
     if (iid === "") {
       p(`not merged: could not read the merge request from ${url}\n`);
@@ -780,9 +859,31 @@ export class Forge {
       p(`not merged: ${stale}\n`);
       return { merged: false, code: "notes-stale" };
     }
+    // Not the answer the run remembers from the look at CI: a person may have ticked a box or the forge stopped answering.
+    await waitSeconds(0);
+    const last = await glab(["mr", "view", iid, "--output", "json"]);
+    if (last.code !== 0) {
+      p("not merged: could not read the merge request\n");
+      return { merged: false, code: "forge-unavailable" };
+    }
+    const now = last.stdout.replace(/[ \n]/g, "");
+    const set = [
+      ...(keepSource && now.includes('"force_remove_source_branch":true') ? ["remove_source_branch=false"] : []),
+      ...(policy === "merge-commit" && now.includes('"squash":true') ? ["squash=false"] : []),
+    ];
+    if (set.length > 0) {
+      const put = await glab(["api", "-X", "PUT", `projects/:id/merge_requests/${iid}`, ...set.flatMap((s) => ["-F", s])]);
+      if (put.code !== 0) {
+        p(`not merged: could not set ${set.join(" and ")} on the merge request: ${errorLine(both(put))}\n`);
+        return { merged: false, code: "forge-refused" };
+      }
+    }
     const out = await glab(["mr", "merge", iid, "--sha", sha, "--yes", "--auto-merge=false", ...(squash ? ["--squash"] : [])]);
     if (out.code !== 0) {
-      p(`not merged: the forge refused: ${firstLine(both(out))}\n`);
+      // glab says only the status (405); the merge request says why.
+      const after = await glab(["mr", "view", iid, "--output", "json"]);
+      const held = glabHold(/"detailed_merge_status":"([^"]*)"/.exec(after.stdout.replace(/[ \n]/g, ""))?.[1] ?? "");
+      p(`not merged: the forge refused: ${held !== undefined ? held.why : errorLine(both(out))}\n`);
       return { merged: false, code: "forge-refused" };
     }
     p(`merged ${url}\n`);
@@ -807,15 +908,10 @@ export class Forge {
   /** `_jig_ship_checks_gitlab <iid> <sha>`: the head pipeline at <sha>, as `[passed, failed, pending]`. */
   private async checksGitlab(iid: string, sha: string): Promise<number[]> {
     const j = await net(this.ctx, { at: undefined }, "glab", ["mr", "view", iid, "--output", "json"], { cwd: this.ctx.root });
-    const obj = /"head_pipeline":\s*\{([^}]*)/.exec((j.code === 0 ? j.stdout : "").replace(/\n/g, " "))?.[1];
-    if (obj === undefined) return [0, 0, 0];
-    const status = /"status":\s*"([^"]*)"/.exec(obj)?.[1] ?? "unknown";
-    const psha = /"sha":\s*"([^"]*)"/.exec(obj)?.[1] ?? "-";
-    if (psha !== sha) return [0, 0, 1];
-    if (status === "success") return [1, 0, 0];
-    if (status === "failed" || status === "canceled" || status === "canceling") return [0, 1, 0];
-    if (status === "skipped") return [0, 0, 0];
-    return [0, 0, 1];
+    const state = glabPipeline(j.code === 0 ? j.stdout : "", sha);
+    if (state === "green") return [1, 0, 0];
+    if (state === "red") return [0, 1, 0];
+    return state === "pending" ? [0, 0, 1] : [0, 0, 0];
   }
 
   /**
@@ -829,7 +925,8 @@ export class Forge {
 
   /**
    * `jig_pr_mergeable <url>`: clean, conflict, draft or unknown, as the forge computes it. An unknown is asked again
-   * every 15 seconds for up to a minute, no longer than agent.ci_timeout allows, and once at a timeout of 0.
+   * every 15 seconds for up to a minute, no longer than agent.ci_timeout allows, and once at a timeout of 0. GitLab is
+   * first asked again by `mergeWait`, whatever the timeout: it works the answer out only once asked.
    */
   async prMergeable(url: string): Promise<string> {
     if (url === "") return "unknown";
@@ -839,9 +936,15 @@ export class Forge {
     let limit = 60;
     if (timeout * 60 < limit) limit = timeout * 60;
     const start = realNow();
+    let short = kind === "gitlab" ? this.mergeWait.tries : 0;
     for (;;) {
       const state = await this.mergeableOnce(kind, url);
       if (state !== "unknown") return state;
+      if (short > 0) {
+        short--;
+        await waitSeconds(this.mergeWait.step);
+        continue;
+      }
       if (realNow() - start + CI_POLL > limit) return state;
       await waitSeconds(CI_POLL);
     }
@@ -867,8 +970,8 @@ export class Forge {
       if (out.includes('"draft":true') || out.includes('"work_in_progress":true')) return "draft";
       const state = /.*"detailed_merge_status":"([^"]*)".*/.exec(out)?.[1] ?? "";
       if (out.includes('"has_conflicts":true')) return "conflict";
-      if (state === "conflict") return "conflict";
-      if (["checking", "unchecked", "preparing", "approvals_syncing"].includes(state)) return "unknown";
+      // `conflict` with no conflict behind it: GitLab's first second after a push.
+      if (["conflict", "checking", "unchecked", "preparing", "approvals_syncing"].includes(state)) return "unknown";
       if (out.includes('"has_conflicts":false')) return "clean";
       return "unknown";
     }
@@ -882,13 +985,13 @@ export class Forge {
     const kind = await this.forgeKind();
     if (kind === "github") {
       const r = await this.gh(["pr", "comment", url, "--body-file", bodyFile], false);
-      return r.code === 0 ? undefined : firstLine(both(r));
+      return r.code === 0 ? undefined : errorLine(both(r));
     }
     if (kind === "gitlab") {
       const iid = glabIid(url);
       if (iid === "") return `not a merge request: ${url}`;
       const r = await this.glab(["mr", "note", iid, "--message", chomp(readText(bodyFile) ?? "")]);
-      return r.code === 0 ? undefined : firstLine(both(r));
+      return r.code === 0 ? undefined : errorLine(both(r));
     }
     return "no forge available";
   }
@@ -941,7 +1044,7 @@ export class Forge {
       if (raw === "opened") raw = "open";
     }
     if (r.code !== 0) {
-      let why = firstLine(chomp(r.stderr));
+      let why = errorLine(chomp(r.stderr));
       if (why === "") why = `${cli} exited ${r.code} with no message`;
       if (!why.startsWith(cli)) why = `${cli}: ${why}`;
       return { state: "unknown", why };
@@ -1105,7 +1208,8 @@ export function glabFields(json: string, keys: readonly string[]): string[] {
     let rest = obj;
     for (;;) {
       const i = rest.indexOf(k);
-      if (i < 0) return "";
+      // A boolean has no quotes: `"has_conflicts":false`.
+      if (i < 0) return need === "" ? (new RegExp(`"${key}":(true|false)`).exec(rest)?.[1] ?? "") : "";
       const j = rest.indexOf('"', i + k.length);
       if (j < 0) return "";
       const v = rest.slice(i + k.length, j);

@@ -145,6 +145,11 @@ only when at least one check ran and every check passed (it waits up to `agent.c
 a draft and it is exactly the commit that was shipped. It merges the way your repository allows: a
 merge commit, else squash, else rebase.
 
+GitLab works out whether a merge request merges cleanly only once it is asked, so Jig asks again for
+a few seconds. When GitLab holds a merge back (unresolved discussions, a branch that must be rebased,
+a missing approval and the like), `jig task merge-pr` says which and sends nothing, and
+`jig task pr-status` names it.
+
 `agent.git` limits only what the agent does on its own. When you merge or land a pull request
 yourself, with `jig task merge-pr <id> --by human` or `jig task land <id> --by human` (or the same
 button in a dashboard), Jig does not read it: at `none` you can still merge from the card. Branch
@@ -179,7 +184,7 @@ does not read `agent.git`. From then on the pull request waits for their answer,
 approved before, so on the staging flow a ship at `merge` leaves it open and says so. If the
 request fails, the push stands and the ship ends normally: it prints the reason and the command to
 ask again, and on the staging flow it does not land on the earlier approval. On GitLab, somebody
-who is already a reviewer of the merge request may not be asked again: Jig names them, and you press
+who is already a reviewer of the merge request is not asked again: Jig names them, and you press
 "Re-request a review" beside their name or comment `/request_review @login`.
 
 The ship's merge never uses an administrator's override and never asks the host to "merge when ready" later. When

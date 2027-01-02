@@ -4,6 +4,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
+import { glabHold } from "../forge/forge.ts";
 import { jsonIntOrNull, jsonQuote, jsonStrOrNull } from "../json.ts";
 import { readStateValue } from "../storage/state-read.ts";
 import { hasState } from "../storage/tasks.ts";
@@ -87,8 +88,10 @@ export async function prStatus(ctx: JigCtx, args: readonly string[], warn: (t: s
     }
     list.push(`{"name":${jsonQuote(name)},"state":${jsonQuote(st)},"url":${jsonStrOrNull(link)},"started_at":${jsonStrOrNull(started)},"completed_at":${jsonStrOrNull(completed)},"duration_s":${dur}}`);
   }
+  // GitLab's verdict is the head pipeline's, so a job allowed to fail is listed and does not make it red.
   let checks: string;
-  if (reds > 0) checks = "red";
+  if (v.ci !== undefined) checks = v.ci;
+  else if (reds > 0) checks = "red";
   else if (waits > 0) checks = "pending";
   else if (passes > 0) checks = "green";
   else checks = "none";
@@ -115,7 +118,10 @@ export async function prStatus(ctx: JigCtx, args: readonly string[], warn: (t: s
     if (checks === "red") blockers.push('"ci-red"');
     else if (checks === "pending") blockers.push('"ci-pending"');
     else if (checks === "none") blockers.push('"ci-none"');
-    if (review.state === "changes" || review.state === "waiting") blockers.push('"not-approved"');
+    const held = f.kind === "gitlab" ? glabHold(v.mstate) : undefined;
+    if (review.state === "changes" || review.state === "waiting" || held?.code === "not-approved") blockers.push('"not-approved"');
+    // A pipeline that holds the merge back is already named by its `ci-` code.
+    if (held?.code === "merge-blocked" && !(v.mstate.startsWith("ci_") && checks !== "green")) blockers.push('"merge-blocked"');
   }
 
   return (

@@ -4,6 +4,8 @@
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { errorLine } from "../src/core/forge/forge.ts";
+import { glabError } from "./forge-stub.ts";
 import { approvalGithub, glabMr, jsonFields, readFields } from "../src/core/prdo/read.ts";
 import { forgeTime } from "../src/core/prdo/status.ts";
 
@@ -53,4 +55,11 @@ test("a merge request's iid is the number after the last /merge_requests/", () =
   assert.equal(glabMr("https://gitlab.example/a/b/-/merge_requests/99"), "99");
   assert.equal(glabMr("https://gitlab.example/a/b/-/merge_requests/99/diffs?x"), "99");
   assert.equal(glabMr("https://github.com/a/b/pull/9"), "");
+});
+
+test("the reason in what a forge CLI printed is read out of glab's frame, and any other error stays as it was", () => {
+  assert.equal(errorLine(glabError("All attempts fail:", "#1: PUT https://gitlab.example/x/merge: 405 {message: 405", "Method Not Allowed}.")), "All attempts fail: #1: PUT https://gitlab.example/x/merge: 405 {message: 405 Method Not Allowed}.");
+  assert.equal(errorLine(`DEPRECATION WARNING: old name.\n${glabError("404 Not Found.")}`), "404 Not Found.");
+  assert.equal(errorLine("\nERROR: 403 Forbidden\nmore\n"), "ERROR: 403 Forbidden");
+  assert.equal(errorLine("GraphQL: Base branch policy prohibits the merge\n"), "GraphQL: Base branch policy prohibits the merge");
 });

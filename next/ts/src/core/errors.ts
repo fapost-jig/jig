@@ -55,6 +55,7 @@ export const FAILURE_CODES = [
   "conflict",
   "draft",
   "mergeable-unknown",
+  "merge-blocked",
   "forge-refused",
   "no-pull-request",
   "pull-request-closed",

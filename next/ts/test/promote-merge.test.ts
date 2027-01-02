@@ -245,6 +245,47 @@ describe("the merge of a promotion on GitLab", () => {
     assert.deepEqual(f.glabMergeLog, [`99 --auto-merge --sha ${TIP} --yes`]);
   });
 
+  test("a merge request set to squash is cleared before auto-merge, and one that cannot be is left to the person", async () => {
+    const f = new PromoForge();
+    f.glabMr = '{"iid":99,"state":"opened","draft":false,"squash":true}';
+    const { m } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    assert.deepEqual(f.glabPutLog, ["PUT projects/:id/merge_requests/99 -F squash=false"]);
+    assert.equal(f.glabMergeLog.length, 1);
+
+    const g = new PromoForge();
+    g.glabMr = '{"iid":99,"state":"opened","draft":false,"squash":true}';
+    g.glabPutFail = true;
+    const x = mergeOf(g, "gitlab");
+    await x.m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(x.out(), "403 Forbidden.");
+    assert.deepEqual(g.glabMergeLog, []);
+  });
+
+  const SQUASHED_ON = `{"iid":99,"state":"opened","draft":false,"squash":true,"merge_when_pipeline_succeeds":true,"sha":"${TIP}"}`;
+
+  test("already on and squash ticked is cleared, still reported already on", async () => {
+    const f = new PromoForge();
+    f.glabMr = SQUASHED_ON;
+    const { m, out } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    assert.deepEqual(f.glabPutLog, ["PUT projects/:id/merge_requests/99 -F squash=false"]);
+    has(out(), `auto-merge on ${MR99} (already on)`);
+    assert.deepEqual(f.glabApiLog, []);
+  });
+
+  test("already on and it cannot be cleared: auto-merge switched off, reason printed", async () => {
+    const f = new PromoForge();
+    f.glabMr = SQUASHED_ON;
+    f.glabPutFail = true;
+    const { m, out } = mergeOf(f, "gitlab");
+    await m.merge(MR99, TIP, "main", "auto", true, "merge", false, undefined);
+    has(out(), `auto-merge switched off on ${MR99}: could not set squash=false on the merge request: 403 Forbidden.`);
+    lacks(out(), "(already on)");
+    has(f.glabApiLog.join("\n"), "projects/:id/merge_requests/99/cancel_merge_when_pipeline_succeeds");
+    assert.deepEqual(f.glabMergeLog, []);
+  });
+
   test("auto needs a pipeline to succeed", async () => {
     const f = new PromoForge();
     f.glabProjectJson = '{"merge_method":"merge","squash_option":"default_off","only_allow_merge_if_pipeline_succeeds":false}\n';

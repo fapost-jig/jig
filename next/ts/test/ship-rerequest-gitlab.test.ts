@@ -24,7 +24,7 @@ test("GitLab: a new reviewer is asked; one already on the merge request is named
   assert.equal(run.stub.glabUpdateArgv, "99\n--reviewer\n+alice\n--reviewer\n+bob\n");
   has(r.out, "task ship: review requested from bob on the pull request already open");
   lacks(r.out, "requested from alice");
-  has(r.out, "already on the merge request as reviewers: alice; GitLab may not ask them again");
+  has(r.out, "already on the merge request as reviewers: alice; GitLab does not ask them again");
   has(r.out, "/request_review @alice");
   has(r.out, "not landed: the review asked of alice is not known to have reached them");
   assert.equal(run.stub.glabMergeArgv, undefined);

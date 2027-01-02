@@ -10,6 +10,7 @@ import { has, lacks } from "./promote-kit.ts";
 import { openPr, shipRun } from "./ship-kit.ts";
 
 const direct = landBase("direct");
+const staged = landBase("unshipped");
 
 test("on GitLab a merge request is opened into the base, one already open is reported with its own url, and a refusal of the create dies", async (t) => {
   const dir = await direct(t);
@@ -39,4 +40,26 @@ test("on GitLab a merge request is opened into the base, one already open is rep
   run = shipRun(t, dir);
   run.ctx.forge.rules.unshift({ cmd: "glab", match: /^mr create/, answer: { code: 1, stderr: "error: not authorized\n" } });
   has((await refusal(openPr(run, dir))).message, "glab mr create failed");
+});
+
+test("only a merge request into the staging branch is opened to keep the task's branch after its merge", async (t) => {
+  const dir = await staged(t);
+  localSet(dir, "agent.git", "pr");
+  configSet(dir, "forge", "gitlab");
+  git(dir, "add", ".ai/config.yaml");
+  const run = shipRun(t, dir);
+  run.stub.glabProjectRemoves = true;
+  const r = await run.ship();
+  assert.equal(r.rc, 0, r.all);
+  has(run.stub.glabCreateArgv ?? "", "--target-branch\nstaging\n");
+  assert.equal(run.stub.glabRemoveBranch, false, "jig task promote needs the branch");
+
+  const other = await direct(t);
+  localSet(other, "agent.git", "pr");
+  configSet(other, "forge", "gitlab");
+  git(other, "add", ".ai/config.yaml");
+  const into = shipRun(t, other);
+  into.stub.glabProjectRemoves = true;
+  await into.ship();
+  assert.equal(into.stub.glabRemoveBranch, true, "into main the project's own setting decides");
 });

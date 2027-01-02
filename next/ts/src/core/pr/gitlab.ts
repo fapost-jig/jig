@@ -24,7 +24,7 @@ export function glab(p: PrEnv, pr: Pr, args: readonly string[], input?: string):
   }
   for (const v of ["GITLAB_HOST", "GL_HOST", "GITLAB_URI", "GITLAB_URL"]) env[v] = undefined;
   env["GLAB_CHECK_UPDATE"] = "false";
-  env["NO_PROMPT"] = "1";
+  env["GLAB_NO_PROMPT"] = "1";
   return net(p.base, p.deadline, "glab", ["api", "--hostname", pr.host, "--output", "ndjson", ...args], {
     env,
     ...(input === undefined ? {} : { input }),

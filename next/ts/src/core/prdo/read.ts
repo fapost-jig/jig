@@ -5,7 +5,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { JigError } from "../errors.ts";
-import { Forge, firstLine } from "../forge/forge.ts";
+import { Forge, errorLine, glabPipeline } from "../forge/forge.ts";
 import type { NetResult } from "../forge/net.ts";
 import { prUsernames } from "../pr/reviewers.ts";
 
@@ -24,8 +24,10 @@ export interface PrView {
   readonly mergeable: string;
   /** The forge's own word for the merge state. */
   readonly mstate: string;
-  /** GitLab: the head pipeline's id. */
+  /** GitLab: the id of the head commit's pipeline; "" when the pipeline is another commit's or there is none. */
   readonly pipeline: string;
+  /** GitLab: CI of the head commit, from its pipeline. GitHub's checks are asked for apart. */
+  readonly ci?: "green" | "red" | "pending" | "none";
 }
 
 /** `_jig_ship_glab_mr <url>`: the merge request's iid, or "". */
@@ -44,7 +46,7 @@ export function glabMr(url: string): string {
 export async function prdoRun(call: () => Promise<NetResult>): Promise<string> {
   const r = await call();
   if (r.code !== 0) {
-    const why = firstLine(r.stderr);
+    const why = errorLine(r.stderr);
     throw new ForgeFailed(why !== "" ? why : `jig_net exited ${r.code} with no message`);
   }
   return r.stdout.replace(/\n+$/, "").replace(/\r/g, "").replace(/\n+$/, "");
@@ -237,12 +239,15 @@ export class PrdoForge {
     const head = head0 === "-" ? "" : head0;
     const ms = ms0 === "-" ? "" : ms0;
     let mergeable: string;
-    if (conflicts === "true" || ms === "conflict") mergeable = "conflict";
-    else if (ms === "checking" || ms === "unchecked" || ms === "preparing" || ms === "approvals_syncing") mergeable = "unknown";
+    if (conflicts === "true") mergeable = "conflict";
+    // `conflict` with no conflict behind it is GitLab's first second after a push.
+    else if (ms === "conflict" || ms === "checking" || ms === "unchecked" || ms === "preparing" || ms === "approvals_syncing") mergeable = "unknown";
     else if (conflicts === "false") mergeable = "clean";
     else mergeable = "unknown";
     const flat = out.replace(/\n/g, " ");
     const pipe = /.*"head_pipeline":[ \t\r\f\v]*\{[ \t\r\f\v]*"id":[ \t\r\f\v]*([0-9]+)/.exec(flat);
+    const ci = glabPipeline(out, head);
+    const checked = /"head_pipeline":\s*\{[^}]*"sha":\s*"([^"]*)"/.exec(flat)?.[1];
     return {
       state: st,
       draft: draft === "true" || wip === "true" ? "true" : "false",
@@ -250,7 +255,8 @@ export class PrdoForge {
       head,
       mergeable,
       mstate: ms,
-      pipeline: pipe === null ? "" : (pipe[1] as string),
+      pipeline: pipe === null || checked !== head ? "" : (pipe[1] as string),
+      ci,
     };
   }
 
