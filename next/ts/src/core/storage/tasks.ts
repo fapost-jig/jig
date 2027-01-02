@@ -1,7 +1,7 @@
 // The task workspaces under `.ai/workspace/tasks`: which ids there are, and the files inside them.
 
 import type { Ctx } from "../context.ts";
-import { appendText, fileSize, isFile, readDir, readFrom } from "../os/files.ts";
+import { appendText, fileSize, isFile, readDir, readFrom, statIfThere } from "../os/files.ts";
 import { paths } from "../os/paths.ts";
 import { sortBytes } from "./bytes.ts";
 import { revisionBump } from "./revision.ts";
@@ -26,6 +26,15 @@ export function taskIdsWithState(ctx: Pick<Ctx, "root">): string[] {
   const names = readDir(tasksDir(ctx));
   if (names === undefined) return [];
   return sortBytes(names.filter((n) => !n.startsWith(".") && validTaskId(n) && hasState(ctx, n)));
+}
+
+/** `taskIdsWithState` that throws for a tasks directory, or a task's state, it cannot see, instead of leaving it out. */
+export function mustReadTaskIds(ctx: Pick<Ctx, "root">): string[] {
+  const dir = tasksDir(ctx);
+  if (statIfThere(dir) === undefined) return [];
+  const names = readDir(dir);
+  if (names === undefined) throw new Error(`cannot list ${dir}`);
+  return sortBytes(names.filter((n) => !n.startsWith(".") && validTaskId(n) && statIfThere(stateFile(ctx, n)) !== undefined));
 }
 
 /** `[ -f <root>/<rel> ]` for a path inside a task's workspace directory (relative to the project root). */

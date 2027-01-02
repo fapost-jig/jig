@@ -18,7 +18,7 @@ import { fixedClock, nowUtc } from "../clock.ts";
 import type { Ctx } from "../context.ts";
 import { git } from "../exec.ts";
 import { paths } from "../os/paths.ts";
-import { fileSize, isFile, makeDirs, readBytes, readHead } from "../storage/files.ts";
+import { fileSize, isFile, makeDirs, readBytes, readHead, statIfThere } from "../storage/files.ts";
 import { cloneRoot } from "../storage/revision.ts";
 import { openDb, openDbReadOnly } from "../storage/sqlite.ts";
 import type { Db } from "../storage/sqlite.ts";
@@ -186,7 +186,8 @@ function migrate(db: Db, ctx: Pick<Ctx, "root" | "clock">): void {
 
 // --- opening ---------------------------------------------------------------------------------------------------------------
 
-type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly why: string; readonly newer?: number };
+/** `unimported` is why the journal is not in the store: `fn` then ran over less than there is. */
+type Outcome<T> = { readonly ok: true; readonly value: T; readonly unimported?: string | undefined } | { readonly ok: false; readonly why: string; readonly newer?: number };
 
 const oneLine = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/\s+/g, " ").trim();
 
@@ -203,8 +204,8 @@ function attempt<T>(ctx: Pick<Ctx, "root" | "clock">, create: boolean, fn: (db: 
     if (!makeDirs(paths.dirname(file))) throw new Error(`cannot make ${paths.dirname(file)}`);
     db = openDb(file);
     migrate(db, ctx);
-    importJournal(db, ctx, err);
-    return { ok: true, value: fn(db) };
+    const unimported = importJournal(db, ctx, err);
+    return { ok: true, value: fn(db), unimported };
   } catch (e) {
     return e instanceof NewerSchema ? { ok: false, why: e.message, newer: e.version } : { ok: false, why: oneLine(e) };
   } finally {
@@ -225,6 +226,20 @@ export function withStore<T>(ctx: Pick<Ctx, "root" | "clock">, fn: (db: Db) => T
   if (r !== undefined && r.ok) return r.value;
   if (r !== undefined) err?.(`jig: metrics: could not use ${STORE_REL}: ${r.why}\n`);
   return undefined;
+}
+
+/**
+ * What `fn` gives over the whole store; a throw with the reason when the store, or the journal still to be imported into it,
+ * cannot be read. No store and no journal is `empty`. For a count or a list somebody acts on.
+ */
+function mustRead<T>(ctx: Pick<Ctx, "root" | "clock">, fn: (db: Db) => T, empty: () => T): T {
+  // A file that `stat` cannot see for a reason other than not being there is not "no store".
+  for (const file of [storePath(ctx), journalPath(ctx)]) statIfThere(file);
+  const r = attempt(ctx, false, fn);
+  if (r === undefined) return empty();
+  if (!r.ok) throw new Error(r.why);
+  if (r.unimported !== undefined) throw new Error(r.unimported);
+  return r.value;
 }
 
 /** What `fn` gives when the store can be read, else `empty`. Reading never reports and never creates a store. */
@@ -613,17 +628,22 @@ function pending(db: Db, file: string): { from: number; size: number; head: stri
  * renamed. Counts and names (to `err`) the lines it kept only as `unplaced`. A journal that cannot be read is no reason for the
  * store to fail.
  */
-function importJournal(db: Db, ctx: Pick<Ctx, "root" | "clock">, err?: Sink): void {
+function importJournal(db: Db, ctx: Pick<Ctx, "root" | "clock">, err?: Sink): string | undefined {
   const file = journalPath(ctx);
   try {
-    if (pending(db, file) === undefined) return;
+    if (pending(db, file) === undefined) {
+      // Nothing new to import, or a journal that gives neither its size nor its head: the second is said.
+      if ((statIfThere(file) ?? 0) > 0 && readHead(file, HEAD_BYTES) === undefined) throw new Error(`cannot read ${file}`);
+      return undefined;
+    }
     const named: string[] = [];
     let total = 0;
     let bad = 0;
     transaction(db, () => {
       const todo = pending(db, file);
       const buf = readBytes(file);
-      if (todo === undefined || buf === undefined) return;
+      if (buf === undefined) throw new Error(`cannot read ${file}`);
+      if (todo === undefined) return;
       const end = buf.lastIndexOf(0x0a) + 1;
       let at = 1;
       for (let i = 0; i < Math.min(todo.from, buf.length); i++) if (buf[i] === 0x0a) at++;
@@ -653,7 +673,9 @@ function importJournal(db: Db, ctx: Pick<Ctx, "root" | "clock">, err?: Sink): vo
     if (bad > 0) err?.(`jig: metrics: imported ${total} lines of extract.jsonl into jig.db; ${bad} not placed: ${named.join(", ")}${bad > named.length ? `, and ${bad - named.length} more` : ""}\n`);
   } catch (e) {
     err?.(`jig: metrics: could not import extract.jsonl into ${STORE_REL}: ${oneLine(e)}\n`);
+    return `could not import extract.jsonl: ${oneLine(e)}`;
   }
+  return undefined;
 }
 
 // --- writing ---------------------------------------------------------------------------------------------------------------
@@ -810,6 +832,11 @@ export function readTaskLines(ctx: Pick<Ctx, "root" | "clock">): Map<string, Jou
   return read(ctx, taskLines, () => new Map());
 }
 
+/** `readTaskLines` that throws, instead of giving nothing, when they cannot be read in full. */
+export function mustReadTaskLines(ctx: Pick<Ctx, "root" | "clock">): Map<string, JournalLine> {
+  return mustRead(ctx, taskLines, () => new Map());
+}
+
 function taskLines(db: Db): Map<string, JournalLine> {
   const usage = usageBy(db, false);
   const out = new Map<string, JournalLine>();
@@ -846,6 +873,11 @@ export function readFindingLines(ctx: Pick<Ctx, "root" | "clock">): JournalLine[
   return read(ctx, findingLines, () => []);
 }
 
+/** `readFindingLines` that throws, instead of giving nothing, when they cannot be read in full. */
+export function mustReadFindingLines(ctx: Pick<Ctx, "root" | "clock">): JournalLine[] {
+  return mustRead(ctx, findingLines, () => []);
+}
+
 function findingLines(db: Db): JournalLine[] {
   return (db.prepare("SELECT * FROM finding ORDER BY rowid").all() as Cells[]).map((r) => {
     const o: Raw = { v: LINE_VERSION, kind: "finding", at: r["at"], task: r["task"], finding: r["finding"] };
@@ -877,12 +909,6 @@ export function peekFindingsAndTasks(ctx: Pick<Ctx, "root">): { findings: Journa
       // Nothing to do about a handle that will not close.
     }
   }
-}
-
-/** Why the findings of an existing store cannot be read; undefined when they can, or when there is no store. */
-export function storeProblem(ctx: Pick<Ctx, "root" | "clock">): string | undefined {
-  const r = attempt(ctx, false, (db) => db.prepare("SELECT 1 FROM finding LIMIT 1").get());
-  return r === undefined || r.ok ? undefined : r.why;
 }
 
 /**

@@ -7,7 +7,8 @@
 
 import type { JigCtx } from "../context.ts";
 import { die } from "../errors.ts";
-import { blockingFindings } from "../status/world.ts";
+import { LEDGER_WAY_OUT } from "../metrics/ledger.ts";
+import { UNREAD_LEDGER, blockingFindings } from "../status/world.ts";
 import { isFile, readText } from "../storage/taskwrite.ts";
 import { contextGate } from "./contextgate.ts";
 import { gateHooks } from "./hooks.ts";
@@ -20,10 +21,15 @@ import { warn } from "./write.ts";
 import { stateText, valueIn } from "./write.ts";
 import type { Say } from "./write.ts";
 
+/** Whether `blockingFindings` answered that it could not read the ledger: no count of findings is true then. */
+export const ledgerUnread = (blocking: readonly string[]): boolean => blocking.some((l) => l.startsWith(`${UNREAD_LEDGER} `));
+
 /** `_task_gate_blocking_message <id> <blocking-lines>`: the refusal for a gate that found blocking findings. */
 export function blockingMessage(id: string, blocking: readonly string[]): string {
   const names = blocking.filter((l) => l !== "");
   const n = names.length;
+  const unread = names.find((l) => l.startsWith(`${UNREAD_LEDGER} `));
+  if (unread !== undefined) return `the findings ledger cannot be read, so nothing says that no finding blocks: ${unread.slice(UNREAD_LEDGER.length + 1)}; ${LEDGER_WAY_OUT}`;
   if (n === 1) {
     const fid = (names[0] as string).split(" ")[0] as string;
     return `${n} blocking finding (${names.join("; ")}); fix it and have a re-review close it (jig task finding set ${id} ${fid} closed), or dismiss it with the human's yes (jig task finding set ${id} ${fid} dismissed --reason <text>)`;

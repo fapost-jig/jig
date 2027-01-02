@@ -12,7 +12,7 @@ paths:
   - next/ts/src/core/metrics/ledger.ts
   - next/ts/test/context-past-findings-store.test.ts
 summary: Why jig context names what review found before in the files of a call (journal and live ledgers, P0-P2, 90 days, 3 per file and 10 per call), in the list form and in resolve, local only; and the hypothesis this is judged by.
-reviewed_at: 2026-12-18
+reviewed_at: 2027-01-02
 ---
 # What review found before in a file reaches the agent in `jig context`, as `finding:` lines
 
@@ -92,3 +92,11 @@ The journal's `finding` lines are now the `finding` table of the metrics store `
 (adr-20261216-task-metrics-are-captured-at-stage-ends, amendment of the same day), one row per (task, finding id), so
 the reader no longer keeps the last line itself. A store that is missing, locked, corrupt or of a schema version this
 Jig does not know gives no past findings, never a failure; `--format paths` does not open it.
+
+## Amendment (2027-01-02, task `JIG-27-missed-findings-review`): pull request remarks are not written by an analysis
+
+"When `missed-findings-review` writes them into the journal they arrive here as `finding` lines by themselves" does not
+happen: that task added no writer (adr-20270102-a-miss-is-read-from-the-finding-texts). A comment left on a pull request is
+still named here only when someone records it with `jig task finding add --found-by pull-request`. A bug found after a merge
+is recorded by the fixing task (`--found-by after-merge`, adr-20270101-a-bug-after-merge-is-traced-by-the-agent) and is named
+like any other finding.

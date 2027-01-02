@@ -21,7 +21,7 @@ import { readCiRuns } from "./ci-runs.ts";
 import type { Ci, PullRequest } from "./ci-runs.ts";
 import { firstReviewWhy, readExternalReview } from "./external-review.ts";
 import type { ExternalReview } from "./external-review.ts";
-import { readLedger } from "./ledger.ts";
+import { mustReadLedger, readLedger } from "./ledger.ts";
 import type { LedgerLine } from "./ledger.ts";
 import { MARKS_SOURCE, RUN_SOURCE, ensureClone, readStageLines, recordLines } from "./store.ts";
 import type { JournalLine } from "./store.ts";
@@ -186,7 +186,13 @@ export async function deriveTask(ctx: JigCtx, id: string): Promise<Fields> {
   }
   const externalReview = externalReviewField(ctx, id, prUrl, missing);
   const ci = ciFields(ctx, id, prUrl, missing);
-  const findings = readLedger(ctx, id);
+  // A ledger that cannot be read still counts as 0, the counts keeping their type (convention-json-output): `missing` says so.
+  let findings: LedgerLine[] = [];
+  try {
+    findings = mustReadLedger(ctx, id);
+  } catch {
+    missing["findings"] = "the findings ledger could not be read";
+  }
   const created = stateGet(ctx, id, "created_at");
   if (created === "") missing["created"] = "the task has no created_at";
   const waitingCi = sumKept(rows, "ci_seconds");

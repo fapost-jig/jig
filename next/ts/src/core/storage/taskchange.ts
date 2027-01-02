@@ -7,8 +7,8 @@
 // `write-busy`; any other writes all the same and says so, as it does where the file cannot be locked at all.
 
 import type { Ctx } from "../context.ts";
-import { JigError } from "../errors.ts";
-import { isFile, readText, replaceFile } from "../os/files.ts";
+import { die, JigError } from "../errors.ts";
+import { isFile, readTextIfThere, replaceFile } from "../os/files.ts";
 import { paths } from "../os/paths.ts";
 import { lockFile } from "./sqlite.ts";
 import type { FileLock } from "./sqlite.ts";
@@ -64,7 +64,13 @@ export function changeTask<T>(ctx: Pick<Ctx, "root" | "lockWaitMs">, id: string,
     return change({
       read: (name) => {
         const p = paths.join(dir, name);
-        return isFile(p) ? (readText(p) ?? "") : undefined;
+        // A file that is there and cannot be read is a throw: taken for empty, the next write would replace it.
+        if (!isFile(p)) return undefined;
+        try {
+          return readTextIfThere(p) ?? "";
+        } catch (e) {
+          throw die(`cannot read ${p}: ${(e as Error).message}`);
+        }
       },
       put: (name, data, beforeReplace) => {
         const p = paths.join(dir, name);

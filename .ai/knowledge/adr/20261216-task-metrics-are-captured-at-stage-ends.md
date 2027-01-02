@@ -465,3 +465,8 @@ What is not read while it exists is gone. The owner recommended keeping an extra
     that works leaves none, so silence is no evidence against a document. Nor a split of an agent's start into Jig's part and
     the rest: the transcript's attachments are bytes of an undocumented format, not tokens.
 
+- **Amendment (2027-01-02, task `JIG-27-missed-findings-review`): no proposal is marked on a line, and no remark is captured from the forge.**
+  adr-20270102-a-miss-is-read-from-the-finding-texts. Keeping a line an undecided proposal still names, said above to arrive
+  with `missed-findings-review`, and the mark of a proposal itself, belong to `jig-improve`; until then a line is trimmed by
+  its age alone. Comments on a pull request are still not captured from the forge: a colleague's remark is in the ledger only
+  when someone records it with `--found-by pull-request`.

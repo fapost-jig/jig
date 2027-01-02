@@ -10,7 +10,7 @@ load: domain
 paths:
   - scripts/jig-session-hook
   - "templates/scheduler/**"
-reviewed_at: 2026-12-31
+reviewed_at: 2027-01-02
 ---
 # Housekeeping
 
@@ -26,7 +26,9 @@ evidence it inferred itself.
   `paused`, age, for an archived task `archived_from` and `archived_reason`, and for a closed
   task without a branch whether it was ever `started` (`neverStarted` derives it), which is why the whole table is testable without a repository.
 - The two-stage **Purge** of a closed task: move to **Trash**, delete only after `trash_ttl`
-  (ADR-0006).
+  (ADR-0006). A task whose findings ledger cannot be read is not purged: its workspace, worktree and
+  branch stay, flagged `findings-unreadable` with a warning, until the file is readable, since the
+  `finding` rows are copied from it (convention-not-read-is-not-empty).
 - The **Archive** of a task nobody finished: an abandoned task older than `abandoned_ttl`, or an
   `active`/`ready` one untouched for longer than `stale_after`, is archived through the task
   domain's `archiveTask`, not deleted, and kept without a time limit

@@ -44,6 +44,14 @@ export function today(clock: Clock): string {
   return `${pad(d.getFullYear(), 4)}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 }
 
+/** Whether `v` is a real calendar day, `YYYY-MM-DD`. */
+export function validDay(v: string): boolean {
+  const m = /^([0-9]{4})-([0-9]{2})-([0-9]{2})$/.exec(v);
+  if (m === null) return false;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3]);
+}
+
 /** `jig_now_utc`: `YYYY-MM-DDTHH:MM:SSZ`. */
 export function nowUtc(clock: Clock): string {
   const d = new Date(clock.epoch() * 1000);

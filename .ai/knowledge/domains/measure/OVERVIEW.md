@@ -137,8 +137,9 @@ to be measurements.
   does after its agent already ended the run is not in it.
 - **A reader never fails on the store.** A store that is missing, locked, corrupt or of a schema version this Jig
   does not know reads as empty (`jig metrics` alone refuses an unknown version, so a number is never read under the
-  wrong schema); a row is replaced only by one whose `at` is not older; `housekeeping.extract_ttl` deletes rows by
-  their `at`. Opening the store may create it and import the journal, so `jig metrics` writes `jig.db` and nothing
+  wrong schema). Who counts findings to act on does not take that empty: `jig task findings` and `jig task finding set`
+  refuse with the reason, and Housekeeping warns that it filed no findings sweep. A row is replaced only by one whose
+  `at` is not older; `housekeeping.extract_ttl` deletes rows by their `at`. Opening the store may create it and import the journal, so `jig metrics` writes `jig.db` and nothing
   else, and opens no transcript.
 - **Measurement begins at ADR-0026.** Sizing a change needs the recorded `base_commit` and
   a surviving branch, so tasks created before branch-per-task are permanently unmeasurable.
