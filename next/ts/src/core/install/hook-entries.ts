@@ -46,13 +46,19 @@ const CLAUDE_CHECK: HookGroup = {
   hooks: [{ type: "command", command: 'bash "$CLAUDE_PROJECT_DIR"/.ai/scripts/jig-check-hook', timeout: 60 }],
 };
 
+// Codex on Windows runs `commandWindows` in the session's folder, in PowerShell (`-NoProfile -Command`) or, without one, in
+// `cmd.exe /C`, so one string serves both:
+// - a git alias that starts with `!` runs in the top folder of the working tree, so no path depends on the session's folder;
+// - Git for Windows runs it in its own shell with its own `usr\bin` first on PATH, so `/bin/bash` is Git's bash, never WSL's;
+// - `powershell -Command` answers 1 for any failing program; `exit $LASTEXITCODE` keeps the hook's status 2. To cmd the three
+//   words are more arguments of the alias, which the script never reads (the space before `;` is needed there).
 const CODEX_CHECK: HookGroup = {
   matcher: "apply_patch",
   hooks: [
     {
       type: "command",
       command: 'bash "$(git rev-parse --show-toplevel)/.ai/scripts/jig-check-hook"',
-      commandWindows: "bash .ai/scripts/jig-check-hook",
+      commandWindows: 'git -c "alias.jig-check-hook=!/bin/bash .ai/scripts/jig-check-hook" jig-check-hook ; exit $LASTEXITCODE',
       timeout: 60,
     },
   ],
@@ -64,12 +70,15 @@ const SESSION_END: HookGroup = { hooks: [{ type: "command", command: 'bash "$CLA
 const CLAUDE_SETTINGS = ".claude/settings.json";
 const CLAUDE_LOCAL = ".claude/settings.local.json";
 
+/** The Codex group up to 1.8: only its Windows command differs from today's, so replacing it keeps an approval elsewhere. */
+export const CODEX_WINDOWS_ONLY_FORMER = "e3b310ebbcfe691f705240d45b5ad0ad77c4913b";
+
 /** Every hook Jig can connect, the session hooks first as the file `--session-hook` used to create listed them. */
 export const HOOK_ENTRIES: readonly HookEntry[] = [
   { runtime: "claude", hook: "session-start", file: CLAUDE_SETTINGS, connectedIn: [CLAUDE_SETTINGS], event: "SessionStart", marker: "jig-session-hook", group: SESSION_START, formerly: [], auto: false, label: "session-start hook" },
   { runtime: "claude", hook: "session-end", file: CLAUDE_SETTINGS, connectedIn: [CLAUDE_SETTINGS], event: "SessionEnd", marker: "jig-session-end-hook", group: SESSION_END, formerly: [], auto: false, label: "session-end hook" },
   { runtime: "claude", hook: "check-on-edit", file: CLAUDE_SETTINGS, connectedIn: [CLAUDE_SETTINGS, CLAUDE_LOCAL], event: "PostToolUse", marker: "jig-check-hook", group: CLAUDE_CHECK, formerly: [], auto: true, label: "check-on-edit hook" },
-  { runtime: "codex", hook: "check-on-edit", file: ".codex/hooks.json", connectedIn: [".codex/hooks.json"], event: "PostToolUse", marker: "jig-check-hook", group: CODEX_CHECK, formerly: [], auto: true, label: "check-on-edit hook" },
+  { runtime: "codex", hook: "check-on-edit", file: ".codex/hooks.json", connectedIn: [".codex/hooks.json"], event: "PostToolUse", marker: "jig-check-hook", group: CODEX_CHECK, formerly: [CODEX_WINDOWS_ONLY_FORMER], auto: true, label: "check-on-edit hook" },
 ];
 
 /**

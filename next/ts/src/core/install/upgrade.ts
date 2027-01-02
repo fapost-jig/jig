@@ -65,7 +65,7 @@ import type { Behind } from "./upgrade-branches.ts";
 import { requireBundledSource } from "./bundled-source.ts";
 import { handOver, handedOff, portLauncher } from "./handoff.ts";
 import { versionToRecord, Installer, fallbackVersion, relpath, sourceDeclared } from "./init.ts";
-import { CODEX_APPROVAL_STEP, applyHooks, connectedLine, hookLine, hookNote, hookRecords, mergeRecords, hiddenHooks, hooksStepAt, pasteStep, planHooks, writtenFiles } from "./hooks.ts";
+import { applyHooks, codexApproval, connectedLine, hookLine, hookNote, hookRecords, mergeRecords, hiddenHooks, hooksStepAt, pasteStep, planHooks, writtenFiles } from "./hooks.ts";
 import type { Hidden, HookOutcome } from "./hooks.ts";
 import { manifestEntries, manifestPaths, writeManifest } from "./manifest.ts";
 import { LINE_HINT, lineNotes, lineSteps, missingProjectLines } from "./project-lines.ts";
@@ -1478,7 +1478,8 @@ export class Upgrade {
   /** `_upgrade_manual_steps <from> <to>`: the steps a person still takes by hand, one `- ` line each. */
   async manualSteps(from: string): Promise<string[]> {
     // A Codex hook runs only once the person approves it; a file Jig did not edit is theirs to change.
-    const hookSteps = [...(this.hooks.connected.some((o) => o.entry.runtime === "codex") ? [CODEX_APPROVAL_STEP] : []), ...this.hooks.malformed.map(pasteStep)];
+    const approval = codexApproval(this.hooks.connected, "step");
+    const hookSteps = [...(approval === undefined ? [] : [approval]), ...this.hooks.malformed.map(pasteStep)];
     const lint = [...(this.bundleArrives ? lintIgnoreSteps(this.ctx.root) : []), ...hookSteps, ...lineSteps(await this.lackedLines())];
     if (!versionLt(from.split("+")[0] as string, "0.16.0")) return lint;
     const steps: string[] = [...lint];

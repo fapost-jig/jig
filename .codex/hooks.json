@@ -7,7 +7,7 @@
           {
             "type": "command",
             "command": "bash \"$(git rev-parse --show-toplevel)/.ai/scripts/jig-check-hook\"",
-            "commandWindows": "bash .ai/scripts/jig-check-hook",
+            "commandWindows": "git -c \"alias.jig-check-hook=!/bin/bash .ai/scripts/jig-check-hook\" jig-check-hook ; exit $LASTEXITCODE",
             "timeout": 60
           }
         ]

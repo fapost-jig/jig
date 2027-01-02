@@ -28,6 +28,8 @@ export interface HookPlan {
   readonly text?: string;
   /** The hash to record for the hook when the action takes it (install, replace, already-placed), else "". */
   readonly record: string;
+  /** The hash of the group a `replace` takes away. */
+  readonly replaced?: string;
   /** Why a file is refused (`keep-malformed`). */
   readonly reason?: string;
 }
@@ -309,5 +311,5 @@ export function planHook(i: PlanInput): HookPlan {
   if (record === "" && i.formerly?.includes(had) !== true) return none("nothing");
   if (record !== "" && record !== had) return none("keep-modified");
   const edit = checked(replaceGroup(r, entry.event, index, entry.group), r);
-  return edit.ok ? { action: "replace", text: edit.text, record: now } : none("keep-malformed", { reason: edit.reason });
+  return edit.ok ? { action: "replace", text: edit.text, record: now, replaced: had } : none("keep-malformed", { reason: edit.reason });
 }

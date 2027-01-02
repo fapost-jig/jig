@@ -6,5 +6,5 @@ installed_at: 2027-01-01
 adapters: [claude, codex]
 instructions.section: 7000af31cdf78cdb8569050d7dcc56acd951a3de AGENTS.md
 hook.claude.check-on-edit: 59a646b84c2dd44eff127619f4f5f242c436f933 .claude/settings.json
-hook.codex.check-on-edit: e3b310ebbcfe691f705240d45b5ad0ad77c4913b .codex/hooks.json
+hook.codex.check-on-edit: 44f0ecef7f4397201201446548e824757d7decde .codex/hooks.json
 ---

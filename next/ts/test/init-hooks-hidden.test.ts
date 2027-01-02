@@ -13,7 +13,8 @@ import { tmpDir } from "./helpers.ts";
 const CLAUDE = ".claude/settings.json";
 const CODEX = ".codex/hooks.json";
 
-test("the first init connects a hidden hook; a repeat does not bring a removed one back, and keeps an old record", async (t) => {
+/** A project whose settings files git hides, built once, and a copy of it for the test with its `jig init`. */
+async function hiddenProject(t: Parameters<typeof tmpDir>[0]): Promise<{ project: string; src: string; run: (...args: string[]) => Promise<string> }> {
   const built = await prototype("init-hooks-hidden", (bt) => {
     const src = tmpDir(bt, "jig-init-hidden-src-");
     copyFramework(src);
@@ -33,6 +34,11 @@ test("the first init connects a hidden hook; a repeat does not bring a removed o
     assert.equal(await cmdInit({ ctx: coreCtx(project), args: ["--from", src, ...args], cwd: project, out: { out: say, err: say } }), 0, out);
     return out;
   };
+  return { project, src, run };
+}
+
+test("the first init connects a hidden hook; a repeat does not bring a removed one back, and keeps an old record", async (t) => {
+  const { project, src, run } = await hiddenProject(t);
   const text = (rel: string): string => fs.readFileSync(path.join(project, rel), "utf8");
 
   const first = await run();
@@ -76,4 +82,20 @@ test("the first init connects a hidden hook; a repeat does not bring a removed o
   assert.ok(said.includes("keep-malformed .codex/hooks.json\n  not plain JSON (comments, a trailing comma or other text); Jig edits only plain JSON; run `jig init --hooks`, which prints the lines to add\n"), said);
   assert.equal(await cmdInit({ ctx: coreCtx(project), args: ["--hooks"], ...io }), 1, said);
   assert.match(text(CLAUDE), /jig-check-hook/);
+});
+
+test("init --hooks replaces the former Codex group of a hidden file, and only Windows is told to approve it again", async (t) => {
+  const { project, run } = await hiddenProject(t);
+  await run();
+  const former = { matcher: "apply_patch", hooks: [{ type: "command", command: 'bash "$(git rev-parse --show-toplevel)/.ai/scripts/jig-check-hook"', commandWindows: "bash .ai/scripts/jig-check-hook", timeout: 60 }] };
+  fs.writeFileSync(path.join(project, CODEX), `${JSON.stringify({ hooks: { PostToolUse: [former] } })}\n`);
+  let out = "";
+  const say = (s: string): void => void (out += s);
+  assert.equal(await cmdInit({ ctx: coreCtx(project), args: ["--hooks"], cwd: project, out: { out: say, err: say } }), 0, out);
+  assert.ok(out.includes(`replace ${CODEX} (check-on-edit hook)\n`), out);
+  const groups = JSON.parse(fs.readFileSync(path.join(project, CODEX), "utf8")).hooks.PostToolUse;
+  assert.equal(groups.length, 1);
+  assert.notEqual(groups[0].hooks[0].commandWindows, former.hooks[0]?.commandWindows);
+  assert.ok(out.includes("On Windows, approve the check-on-edit hook again in /hooks: its Windows command changed, and Codex skips a changed hook until you do. On macOS and Linux an approval you gave stands.\n"), out);
+  assert.ok(!out.includes("Codex asks you to approve the check-on-edit hook"), out);
 });

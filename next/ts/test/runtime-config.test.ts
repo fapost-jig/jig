@@ -88,7 +88,7 @@ describe("runtime-config: where the group goes", () => {
   test("the codex group and the session group go into their own events", () => {
     const codex = parse(installed("{}\n", CODEX));
     assert.equal(codex.hooks.PostToolUse[0].matcher, "apply_patch");
-    assert.equal(codex.hooks.PostToolUse[0].hooks[0].commandWindows, "bash .ai/scripts/jig-check-hook");
+    assert.equal(codex.hooks.PostToolUse[0].hooks[0].commandWindows, 'git -c "alias.jig-check-hook=!/bin/bash .ai/scripts/jig-check-hook" jig-check-hook ; exit $LASTEXITCODE');
     const both = parse(installed(installed('{ "mine": 1 }\n'), START));
     assert.deepEqual(Object.keys(both.hooks), ["PostToolUse", "SessionStart"]);
   });

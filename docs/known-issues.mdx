@@ -213,12 +213,11 @@ finish by hand what a command says it could not. Report what differs.
 ### The check after each edit has not been tried in a live Codex session or on Windows
 
 **What you see.** Nothing different, as far as is known. The [check-on-edit hook](/configuration#a-check-after-each-edit)
-is proven by tests that feed it the payloads Claude Code and Codex send (on Windows too, through Git Bash in Jig's
-CI), and it has run in Claude Code on macOS. `jig init` and `jig upgrade` now connect it in every project, so a
+is proven by tests that feed it the payloads Claude Code and Codex send (on Windows too, through Git Bash, and
+Codex's Windows command through PowerShell and `cmd.exe`, in Jig's CI), and it has run in Claude Code on macOS. `jig init` and `jig upgrade` now connect it in every project, so a
 Codex project meets it once you approve it in `/hooks`. It has not run in a live Codex session (the `apply_patch` payload and the approval of the hook in `/hooks` are read from
-Codex's documentation) and not in a live session on Windows (`bash .ai/scripts/jig-check-hook` through Git Bash, tools found as `.cmd` and
-`.exe`). Codex's `commandWindows` (`bash .ai/scripts/jig-check-hook`) also assumes the session's working directory is
-the project root. The knowledge the hook hands at the first edit of a file
+Codex's documentation) and not in a live session on Windows (the hook's command as each runtime starts it there, tools found as `.cmd` and
+`.exe`). The knowledge the hook hands at the first edit of a file
 ([rules handed at the first edit](/configuration#rules-handed-at-the-first-edit)) has not been seen in a live session of either runtime, Claude Code included: that the agent sees it as context rests on the runtimes' documentation. Codex's documentation says that a subagent's hook gets its parent's session id, so a Codex
 subagent would not be handed what its parent already was. The checks [in a container](/configuration#where-the-checks-run)
 have not been tried on a live project whose container holds its tools.

@@ -25,6 +25,11 @@
 # decided to say reaches the agent. It is a script of its own rather than `jig <command>`: a `jig` command records its run as
 # work going on in the checkout, and the port records nothing for this word.
 #
+# Codex on Windows starts this script through a git alias (core/install/hook-entries.ts). It reads no arguments: under
+# cmd.exe the rest of that command line arrives as some. git hands the alias variables that name this repository, which
+# a check's own git must not inherit; and PATH there may name another bash first, so the launcher is started with "$BASH",
+# the one running this script.
+#
 # Deliberate exception to convention-shell's `set -eu` and `set -o pipefail`, for the reason jig-session-hook gives: every
 # giving-up path returns explicitly, and `set -u` is the safety net.
 set -u
@@ -42,6 +47,8 @@ _pass_context() {
 main() {
   local self dir payload="" out="" err="" rc=0
 
+  unset GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_CONFIG_PARAMETERS GIT_EXEC_PATH
+
   # The runtime writes its JSON on stdin and expects it read, whoever runs
   # below. Never wait on a terminal: run by hand, there is nothing to read.
   if [ ! -t 0 ]; then
@@ -55,7 +62,7 @@ main() {
     case "$self" in /*) ;; *) self="$dir/$self" ;; esac
   done
   dir=$(cd "$(dirname "$self")" && pwd) || return 0
-  # -f, not -x, and `bash` below: as jig-session-hook, a copy committed from
+  # -f, not -x, and through a shell below: as jig-session-hook, a copy committed from
   # Windows has no executable bit.
   [ -f "$dir/jig" ] || return 0
 
@@ -66,7 +73,7 @@ main() {
   # that exits without reading its stdin (a stub, or one that could not start Node) turns the write into EPIPE, and its
   # complaint would land on the hook's own stderr, beside or in place of the port's finding at status 2. The pipeline's
   # status is still the launcher's (no pipefail).
-  { err=$( { out=$(printf '%s' "$payload" 2>/dev/null | bash "$dir/jig" __check-hook 2>&3 3>&- 4>&-) || exit "$?"; _pass_context "$out"; } 3>&1 ) || rc=$?; } 4>&1
+  { err=$( { out=$(printf '%s' "$payload" 2>/dev/null | "$BASH" "$dir/jig" __check-hook 2>&3 3>&- 4>&-) || exit "$?"; _pass_context "$out"; } 3>&1 ) || rc=$?; } 4>&1
   [ "$rc" -eq 2 ] || return 0
   printf '%s\n' "$err" >&2
   return 2

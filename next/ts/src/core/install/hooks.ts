@@ -14,7 +14,7 @@ import { declaredVersion } from "../storage/framework.ts";
 import * as fsi from "../storage/install.ts";
 import { versionCore, versionNewer } from "../version.ts";
 import { connectedElsewhere } from "./hook-connected.ts";
-import { hookKey, ownedHooks, pasteLine } from "./hook-entries.ts";
+import { CODEX_WINDOWS_ONLY_FORMER, hookKey, ownedHooks, pasteLine } from "./hook-entries.ts";
 import type { HookEntry } from "./hook-entries.ts";
 import { manifestHeader, manifestHookLines } from "./manifest.ts";
 import { planHook } from "./runtime-config.ts";
@@ -112,6 +112,8 @@ export interface HookOutcome {
   /** The file's whole new text, for `install` and `replace`. */
   readonly text: string | undefined;
   readonly hidden?: boolean;
+  /** The hash of the group a `replace` takes away. */
+  readonly replaced?: string;
   /** `keep-ignored` of a hook that is there in its former form, not missing. */
   readonly update?: boolean;
 }
@@ -161,13 +163,14 @@ export function planHooks(root: string, runtimes: readonly string[], o: { sessio
       const from = hidden?.root ?? root;
       const cur = texts.get(entry.file) ?? readConfig(from, entry.file);
       texts.set(entry.file, cur);
-      const done = (action: HookAction, extra: { reason?: string; record?: string; text?: string; update?: boolean } = {}): void => {
+      const done = (action: HookAction, extra: { reason?: string; record?: string; text?: string; replaced?: string; update?: boolean } = {}): void => {
         out.push({
           entry,
           action,
           reason: extra.reason ?? "",
           record: hidden === undefined ? (extra.record ?? "") : "",
           text: extra.text,
+          ...(extra.replaced === undefined ? {} : { replaced: extra.replaced }),
           ...(hidden === undefined ? {} : { hidden: true, update: extra.update === true }),
         });
       };
@@ -193,7 +196,7 @@ export function planHooks(root: string, runtimes: readonly string[], o: { sessio
         done("keep-ignored", { update: plan.action === "replace" });
         continue;
       }
-      done(plan.action, { ...(plan.reason === undefined ? {} : { reason: plan.reason }), record: plan.record, ...(plan.text === undefined ? {} : { text: plan.text }) });
+      done(plan.action, { ...(plan.reason === undefined ? {} : { reason: plan.reason }), record: plan.record, ...(plan.text === undefined ? {} : { text: plan.text }), ...(plan.replaced === undefined ? {} : { replaced: plan.replaced }) });
       if (plan.text !== undefined) texts.set(entry.file, { kind: "ok", text: plan.text });
     }
   }
@@ -274,7 +277,19 @@ export function pasteStep(o: HookOutcome): string {
 export const CODEX_APPROVAL_STEP = "- Open Codex and approve the check-on-edit hook in /hooks: Codex runs a hook only after you approve it.";
 
 /** What `jig init` says when it connected a Codex hook: Codex runs it only after the person approves it. */
-export const CODEX_APPROVAL_NOTE = "Codex asks you to approve the check-on-edit hook in /hooks before it runs it.";
+const CODEX_APPROVAL_NOTE = "Codex asks you to approve the check-on-edit hook in /hooks before it runs it.";
+
+/** The same where only the Windows command of the hook changed: Codex hashes the command of its own platform. */
+const CODEX_WINDOWS_APPROVAL =
+  "On Windows, approve the check-on-edit hook again in /hooks: its Windows command changed, and Codex skips a changed hook until you do. On macOS and Linux an approval you gave stands.";
+
+/** What a run that wrote a Codex hook says of its approval, a step of a person or a sentence of `jig init`; else undefined. */
+export function codexApproval(outcomes: readonly HookOutcome[], as: "step" | "note"): string | undefined {
+  const written = outcomes.filter((o) => o.entry.runtime === "codex" && (o.action === "install" || o.action === "replace"));
+  if (written.length === 0) return undefined;
+  if (written.every((o) => o.replaced === CODEX_WINDOWS_ONLY_FORMER)) return as === "step" ? `- ${CODEX_WINDOWS_APPROVAL}` : CODEX_WINDOWS_APPROVAL;
+  return as === "step" ? CODEX_APPROVAL_STEP : CODEX_APPROVAL_NOTE;
+}
 
 /** The line of the commit and the pull request for a hook an upgrade connected. */
 export function connectedLine(o: HookOutcome): string {

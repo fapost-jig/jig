@@ -788,7 +788,7 @@ Codex has the same hook on `apply_patch`, in `.codex/hooks.json`. Codex asks you
           {
             "type": "command",
             "command": "bash \"$(git rev-parse --show-toplevel)/.ai/scripts/jig-check-hook\"",
-            "commandWindows": "bash .ai/scripts/jig-check-hook",
+            "commandWindows": "git -c \"alias.jig-check-hook=!/bin/bash .ai/scripts/jig-check-hook\" jig-check-hook ; exit $LASTEXITCODE",
             "timeout": 60
           }
         ]
@@ -798,7 +798,13 @@ Codex has the same hook on `apply_patch`, in `.codex/hooks.json`. Codex asks you
 }
 ```
 
-It has not been tried in a live Codex session or on Windows yet; see [Known issues](/known-issues).
+On Windows, Codex runs `commandWindows` in the session's folder, in PowerShell, or in `cmd.exe` where it finds no
+PowerShell. The string works in both and from any folder of the project: a git alias runs the script from the project's
+top folder with Git's own bash, and `exit $LASTEXITCODE` keeps PowerShell from turning the hook's status 2 into 1. An
+upgrade that replaces the former entry (`bash .ai/scripts/jig-check-hook`) asks you to approve the hook in `/hooks`
+again on Windows; on macOS and Linux the approval you gave stands.
+
+It has not been tried in a live Codex session or in a live session on Windows yet; see [Known issues](/known-issues).
 
 ### When git ignores the settings file
 
