@@ -5,7 +5,7 @@
 
 import type { JigCtx } from "../context.ts";
 import { git, text } from "../exec.ts";
-import { firstLine } from "../forge/forge.ts";
+import { errorLine } from "../forge/forge.ts";
 import type { Forge } from "../forge/forge.ts";
 
 /** A task's branch on origin: its name and its tip. */
@@ -47,7 +47,7 @@ async function ask(forge: Forge, kind: string, base: string, head: string): Prom
         true,
       )
     : await forge.glab(["mr", "list", "--merged", "--target-branch", base, ...from, "--per-page", String(GITLAB_LIMIT), "--output", "json"]);
-  if (r.code !== 0) return { why: firstLine(`${r.stderr}${r.stdout}`.trim()) || "it gave no reason" };
+  if (r.code !== 0) return { why: errorLine(`${r.stderr}${r.stdout}`.trim()) || "it gave no reason" };
   const listed = github ? githubRows(r.stdout) : gitlabRows(r.stdout);
   if (listed === undefined) return { why: "its answer could not be read" };
   // A fork may have a branch of the same name: what does not say that it is of this repository is not taken for it.

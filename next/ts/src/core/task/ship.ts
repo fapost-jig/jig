@@ -1069,6 +1069,8 @@ export class Shipment {
       syncDraft: true,
       // A round goes into the pull request it was found on, and no other from the same branch.
       match: isAdopted(ctx, id),
+      // `jig task promote` judges the task's branch after it has landed on staging.
+      keepSource: staging !== "",
       onOpen: () => {
         wasOpen = true;
       },

@@ -42,7 +42,7 @@ export async function forgeInit(ctx: JigCtx, forge: Forge, fw: ForgeWorld, who =
     // those without a source branch. The merge request's own web_url, not its author's. 100, GitLab's largest page:
     // an upgrade merge request behind 30 newer ones would drop out of the forge cache this list replaces whole.
     const g = await forge.glab(["mr", "list", "--all", "--per-page", "100", "--output", "json"]);
-    const rows = glabFields(g.stdout, ["source_branch", "target_branch", "state", "sha", "web_url@/merge_requests/", "detailed_merge_status"]).filter(
+    const rows = glabFields(g.stdout, ["source_branch", "target_branch", "state", "sha", "web_url@/merge_requests/", "detailed_merge_status", "has_conflicts"]).filter(
       (l) => (l.split("\t")[2] ?? "") !== "",
     );
     const s = `${rows.map((l) => `${l}\n`).join("")}${g.code === 0 ? "" : "__failed__"}`.replace(/\n+$/, "");
@@ -211,9 +211,11 @@ export async function gitlabReviews(ctx: JigCtx, forge: Forge, fw: ForgeWorld): 
   return out;
 }
 
-export function mword(w0: string | undefined): string {
+/** The cache's word for a pull request's mergeability: GitHub's own, or GitLab's status with its `has_conflicts`. */
+export function mword(w0: string | undefined, hasConflicts?: string): string {
   const w = (w0 ?? "").toLowerCase();
-  if (w === "conflicting" || w === "conflict") return "conflicting";
+  // GitLab says `conflict` for a second after a push, with no conflict behind it.
+  if (w === "conflicting" || hasConflicts === "true") return "conflicting";
   if (w === "mergeable") return "mergeable";
   return "-";
 }
@@ -301,7 +303,7 @@ export async function forgeCacheWrite(ctx: JigCtx, forge: Forge, fw: ForgeWorld,
       seen.add(k);
     }
     let m = "-";
-    if (st === "open") m = mword(cf !== undefined ? cf[3] : p[5]);
+    if (st === "open") m = cf !== undefined ? mword(cf[3]) : mword(p[5], p[6]);
     row(p[0] as string, p[1] as string, st, c, p[3] ?? "", p[4] ?? "", m, k);
   }
   for (const [k, h, b] of order) {

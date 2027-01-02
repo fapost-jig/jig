@@ -85,8 +85,9 @@ request on GitHub or GitLab, read the review exactly as it will be posted, say y
 one comment-only review; after the author's fixes, a follow-up answers its own earlier comments.
 All of it is in 0.42.0; from 0.44.0 each finding carries its severity and a number, and the skill
 is installed for you, so it works in any clone. From 0.50.0 the review starts from the issue the
-pull request implements. What is left is checking GitLab's posting, the follow-up, the severity
-layout and reading that issue on a live merge or pull request.
+pull request implements. Posting and the follow-up have run
+on gitlab.com; what is left is checking the follow-up on GitHub, and the severity layout and reading
+that issue on a live merge or pull request.
 
 **Git flows.** A project picks how its tasks travel: `direct`, straight to the main branch, or
 `staging`, where a task lands on a staging branch through a reviewed pull request, waits there
@@ -99,7 +100,7 @@ commits on the staging branch can be marked as known. From 1.0 a task squashed o
 staging branch or the main branch is recognised by its content, `promote --all` after a squash asks the
 forge, and an epic reaches the main branch through staging as one finishing task
 (`jig task start <id> --finish-epic`). One project on GitHub has run it for two tasks; what is left is
-GitLab (tasks `staging-flow-field-check` and `gitlab-merge-and-post-check`) and the other assumptions listed in
+the staging flow on GitLab (task `staging-flow-field-check`) and the other assumptions listed in
 [Known issues](/known-issues). From 1.2.0 an epic, on either flow, is finished only over work that came
 through a task's route, or through one review of the whole epic by the task that finishes it; what is left
 is auditing what `finish/<spec>` gains after the first pass ([Known issues](/known-issues)). From 1.4.0

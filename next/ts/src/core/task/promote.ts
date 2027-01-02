@@ -11,7 +11,7 @@
 import type { JigCtx } from "../context.ts";
 import { asFailureCode, die, JigError } from "../errors.ts";
 import { git, text, waitSeconds } from "../exec.ts";
-import { firstLine, Forge, glabFields, glabIid } from "../forge/forge.ts";
+import { errorLine, firstLine, Forge, glabFields, glabIid } from "../forge/forge.ts";
 import type { NetResult } from "../forge/net.ts";
 import { gitFlowProblems } from "../doctor/doctor.ts";
 import { baseRef } from "../git/refs.ts";
@@ -416,6 +416,18 @@ export class PromotionMerge {
     } else this.notOn("the forge did not confirm it");
   }
 
+  /**
+   * GitLab: the merge request's own squash wins over the command's flags and over auto-merge, and a squash loses the
+   * ancestry. Clears it; "" when it is not set or was cleared, else why it may still be.
+   */
+  private async unsquash(iid: string): Promise<string> {
+    const view = await this.forge.glab(["mr", "view", iid, "--output", "json"]);
+    if (view.code !== 0) return `could not read the merge request: ${errorLine(`${view.stdout}${view.stderr}`)}`;
+    if (!view.stdout.replace(/[ \n]/g, "").includes('"squash":true')) return "";
+    const put = await this.forge.glab(["api", "-X", "PUT", `projects/:id/merge_requests/${iid}`, "-F", "squash=false"]);
+    return put.code === 0 ? "" : `could not set squash=false on the merge request: ${errorLine(`${put.stdout}${put.stderr}`)}`;
+  }
+
   /** `_promote_auto_known <url> <tip>`: true when auto-merge may be switched on now. */
   private async autoKnown(url: string, tip: string): Promise<boolean> {
     if (this.prState === "merged") {
@@ -439,6 +451,12 @@ export class PromotionMerge {
       return false;
     }
     if (this.prAuto === "on") {
+      const why = this.kind === "gitlab" ? await this.unsquash(glabIid(url)) : "";
+      if (why !== "") {
+        await this.autoOff(url, why);
+        this.notOn(why);
+        return false;
+      }
       this.out(`auto-merge on ${url} (already on)\n`);
       this.mergeOutcome = "auto-merge-already-on";
       this.mergeReason = "auto-merge was already on";
@@ -462,7 +480,7 @@ export class PromotionMerge {
     if (gated === "no") return this.notOn(`${base} requires no status check, so auto-merge would merge at once and CI would gate nothing`);
     if (gated !== "yes") return this.notOn(`could not tell whether ${base} requires status checks`);
     const m = await this.forge.gh(["pr", "merge", url, "--auto", "--merge", "--match-head-commit", tip], true);
-    if (m.code !== 0) return this.notOn(`the forge refused: ${firstLine(chomp(`${m.stdout}${m.stderr}`))}`);
+    if (m.code !== 0) return this.notOn(`the forge refused: ${errorLine(chomp(`${m.stdout}${m.stderr}`))}`);
     await this.autoSettled(url, base);
   }
 
@@ -486,8 +504,10 @@ export class PromotionMerge {
     if (!["merge:never", "merge:default_off"].includes(`${mm}:${so}`)) {
       return this.notOn("the repository does not allow merge commits, and a promotion keeps its ancestry only with one");
     }
+    const why = await this.unsquash(iid);
+    if (why !== "") return this.notOn(why);
     const m = await this.forge.glab(["mr", "merge", iid, "--auto-merge", "--sha", tip, "--yes"]);
-    if (m.code !== 0) return this.notOn(`the forge refused: ${firstLine(chomp(`${m.stdout}${m.stderr}`))}`);
+    if (m.code !== 0) return this.notOn(`the forge refused: ${errorLine(chomp(`${m.stdout}${m.stderr}`))}`);
     await this.autoSettled(url, "the target branch");
   }
 
@@ -501,7 +521,7 @@ export class PromotionMerge {
     else if (kind === "gitlab") r = await this.forge.glab(["api", "-X", "POST", `projects/:id/merge_requests/${glabIid(url)}/cancel_merge_when_pipeline_succeeds`]);
     else return;
     if (r.code !== 0) {
-      warn(this.err, `${WHO}: could not switch auto-merge off on ${url} (${why}): ${firstLine(chomp(`${r.stdout}${r.stderr}`))}; switch it off by hand`);
+      warn(this.err, `${WHO}: could not switch auto-merge off on ${url} (${why}): ${errorLine(chomp(`${r.stdout}${r.stderr}`))}; switch it off by hand`);
       return;
     }
     this.switchedOff = url;
@@ -518,7 +538,7 @@ export class PromotionMerge {
     else if (kind === "gitlab") r = await this.forge.glab(["mr", "update", glabIid(url), "--draft"]);
     else return;
     if (r.code !== 0) {
-      warn(this.err, `${WHO}: could not make ${url} a draft: ${firstLine(chomp(`${r.stdout}${r.stderr}`))}; a major release needs a human`);
+      warn(this.err, `${WHO}: could not make ${url} a draft: ${errorLine(chomp(`${r.stdout}${r.stderr}`))}; a major release needs a human`);
       return;
     }
     this.out(`${WHO}: ${url} is now a draft: a major release needs a human\n`);

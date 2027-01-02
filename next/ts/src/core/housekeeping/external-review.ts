@@ -7,7 +7,7 @@
 // reason in the file, not a failed housekeeping run.
 
 import type { JigCtx } from "../context.ts";
-import { firstLine, forgeByName } from "../forge/forge.ts";
+import { errorLine, forgeByName } from "../forge/forge.ts";
 import type { Forge } from "../forge/forge.ts";
 import type { NetResult } from "../forge/net.ts";
 import { externalReviewOf, githubFacts, gitlabFacts, keepExternalReview } from "../metrics/external-review.ts";
@@ -16,7 +16,7 @@ import { stateGet, workspaceDir } from "../task/read.ts";
 import type { ForgeWorld } from "./forgefacts.ts";
 
 /** The reason a call gave no answer: the first line it said on stderr, else on stdout. */
-export const unanswered = (r: NetResult): { unavailable: string } => ({ unavailable: `the forge did not answer: ${firstLine(r.stderr) || firstLine(r.stdout)}`.trimEnd() });
+export const unanswered = (r: NetResult): { unavailable: string } => ({ unavailable: `the forge did not answer: ${errorLine(r.stderr) || errorLine(r.stdout)}`.trimEnd() });
 
 /** The REST path of the repository of the GitHub pull request at `url` (`repos/<owner>/<repo>`) and its number, or undefined. */
 export function githubPullAddress(url: string): { base: string; number: string } | undefined {

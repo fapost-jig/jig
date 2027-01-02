@@ -284,7 +284,13 @@ export class PrWorld {
         return inner(cmd, args, opts);
       }
       if (cmd === "gh") return Promise.resolve(this.fakeGh(args, opts));
-      if (cmd === "glab") return Promise.resolve(this.fakeGlab(args, opts));
+      if (cmd === "glab") {
+        const r = this.fakeGlab(args, opts);
+        // glab warns about the old name of the variable before whatever else it says.
+        if (this.effective("NO_PROMPT", opts) === "") return Promise.resolve(r);
+        const warning = "DEPRECATION WARNING: The environment variable NO_PROMPT has been deprecated and will be removed in future releases. Use GLAB_NO_PROMPT instead.\n";
+        return Promise.resolve({ ...r, stderr: Buffer.concat([Buffer.from(warning), r.stderr]) });
+      }
       return Promise.resolve(done(127));
     };
   }

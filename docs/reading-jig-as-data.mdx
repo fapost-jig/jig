@@ -119,7 +119,8 @@ be reworded.
 | `conflict` | the pull request conflicts with its base. `jig task land --by human` never merges a conflict directly; the agent lands it, at `pr` when you ask it to. `message` names the way at the agent's git level. Nothing was merged |
 | `draft` | the pull request is a draft, which is never merged. Nothing was merged |
 | `mergeable-unknown` | the forge could not say yet whether the pull request merges cleanly. Ask again in a moment; nothing was merged |
-| `forge-refused` | the forge refused the merge — branch protection, a required review, rights, no merge method the repository allows, or a pull request head that is not the commit that was shipped. `message` holds the forge's first line. Nothing was forced |
+| `merge-blocked` | GitLab holds the merge back for something no other code names: unresolved discussions, a branch that must be rebased, a policy and the like. `message` says what. Nothing was sent |
+| `forge-refused` | the forge refused the merge — branch protection, a required review, rights, no merge method the repository allows, or a pull request head that is not the commit that was shipped. `message` holds the forge's reason. Nothing was forced |
 | `no-pull-request` | the task has no pull request to act on |
 | `pull-request-closed` | the task's pull request is closed unmerged (for `jig task request-review`, merged too: nobody is asked to review any more) |
 | `wrong-flow` | the command does not apply to the task in this project: not on a sound `staging` flow, a task cut from another base than `git.base_branch`, `git.staging_land: external`, `jig task land` on a pull request that goes into another branch than the staging branch (into the base branch the message names `jig task merge-pr <id> --by human`), or `jig task merge-pr` on a pull request that goes into the staging branch (the message names `jig task land <id> --by human`) or, without `--by human`, into the base branch of a staging flow, unless it changes the flow itself (the message names the command with it) |
@@ -627,7 +628,8 @@ Four commands act on a task's pull request for a person, and answer in the envel
 `--by human` says a person decided, so these do not read `agent.git`; without it each command keeps
 the agent's level and refuses with `git-level` below it. The agent never passes `--by human`. They
 never wait for CI and never override the forge: branch protection refuses with `forge-refused`, red
-or running checks with `ci-red` and `ci-pending`. While the agent works the task — an autopilot run
+or running checks with `ci-red` and `ci-pending`, and what else GitLab holds a merge for with
+`merge-blocked`. While the agent works the task — an autopilot run
 `on`, or a `jig task ship` waiting for CI (`shipping`) — they refuse with `autopilot-running` and
 `ship-running`. A write is checked against the revision your program read (`--revision <n>`, as in
 [the queue](#changing-the-queue)): `stale-revision` means nothing was sent to the forge. The answer

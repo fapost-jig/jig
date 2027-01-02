@@ -9,6 +9,7 @@ import type { ExecCmd, ExecFn, ExecOpts, ExecResult } from "../src/core/exec.ts"
 import { fixtureTask } from "./park-helpers.ts";
 import { git, jig, taskProject } from "./task-helpers.ts";
 import type { Result } from "./task-helpers.ts";
+import { GL_405, glabError } from "./forge-stub.ts";
 import { programsDir } from "./task-prdo-helpers.ts";
 import { tmpDir } from "./helpers.ts";
 
@@ -196,10 +197,10 @@ export class PrdoWorld {
         return done(0, '{"id":1,"merge_method":"merge","squash_option":"default_off"}\n');
       case "mr update":
         this.glabUpdateArgv = `${args.slice(2).join("\n")}\n`;
-        return this.glabUpdateRc === 0 ? done(0) : done(this.glabUpdateRc, "", "ERROR: 403 Forbidden\n");
+        return this.glabUpdateRc === 0 ? done(0) : done(this.glabUpdateRc, "", glabError("403 Forbidden."));
       case "mr merge":
         this.glabMergeArgv = `${args.slice(2).join("\n")}\n`;
-        return this.glabMergeRc === 0 ? done(0) : done(this.glabMergeRc, "", "ERROR: 405 Method Not Allowed\n");
+        return this.glabMergeRc === 0 ? done(0) : done(this.glabMergeRc, "", GL_405);
       default:
         return done(1, "", `glab stub: unexpected call: ${line}\n`);
     }

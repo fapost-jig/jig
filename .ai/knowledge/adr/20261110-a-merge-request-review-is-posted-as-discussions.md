@@ -8,7 +8,7 @@ paths:
   - "skills/jig-pr-review/**"
   - "next/ts/test/pr-*.test.ts"
 summary: Why jig pr posts a GitLab merge request review as one discussion per part with a base/start/head position from GitLab's diff, reads glab's JSON itself, keeps glab's own account, and counts a part landed only where it was shown.
-reviewed_at: 2026-11-11
+reviewed_at: 2027-01-02
 ---
 # A merge request review is posted as one discussion per part, read back by marker and position
 
@@ -65,7 +65,7 @@ a file, with a hidden marker, and never by a switched account. What differs:
 - **The account is the one glab keeps for the host.** Each call runs in a subshell. In it the
   token variables (`GITLAB_TOKEN`, `GITLAB_ACCESS_TOKEN`, `OAUTH_TOKEN`, `CI_JOB_TOKEN`) and the
   host variables (`GITLAB_HOST`, `GL_HOST`, `GITLAB_URI`, `GITLAB_URL`) are unset, and `GLAB_CHECK_UPDATE=false` and
-  `NO_PROMPT=1` are set. Jig never reads, passes or writes a token: glab uses its own, and its
+  `GLAB_NO_PROMPT=1` are set. Jig never reads, passes or writes a token: glab uses its own, and its
   configuration is never written. `fetch` proposes that account when it may comment as a member:
   - Reporter or above, by the project or its group, may comment.
   - Any membership of a project that is not public may comment.
@@ -124,3 +124,10 @@ a file, with a hidden marker, and never by a switched account. What differs:
   - nested-group encoding;
   - the oldest glab with `ndjson`;
   - Git Bash with `--input`.
+
+## Amendment (2027-01-02): what a run on gitlab.com confirmed
+
+With glab 1.124.0 on a private project of one account, these items of the list above held: the hidden marker is found
+again, so a second post of the same version adds nothing; positions on added, deleted and context lines and on both
+sides of a renamed file; a range at its last line; and a follow-up after a force-push, where GitLab moved the lines
+itself. The rest of the list is still unchecked.

@@ -5,7 +5,7 @@
 import { nowUtc } from "../clock.ts";
 import type { JigCtx, LooseProject, Output } from "../context.ts";
 import { JigError, die } from "../errors.ts";
-import { Forge } from "../forge/forge.ts";
+import { errorLine, Forge } from "../forge/forge.ts";
 import { net } from "../forge/net.ts";
 import type { NetResult } from "../forge/net.ts";
 import { jsonIntOrNull, jsonQuote, jsonStrOrNull } from "../json.ts";
@@ -170,13 +170,7 @@ export class Reviewers {
   private async run(call: () => Promise<NetResult>): Promise<string> {
     const r = await call();
     if (r.code !== 0) {
-      let why = "";
-      for (const l of r.stderr.split("\n")) {
-        if (/[^ \t]/.test(l)) {
-          why = l;
-          break;
-        }
-      }
+      const why = errorLine(r.stderr);
       throw new ForgeUnasked(why !== "" ? why : `jig_net exited ${r.code} with no message`);
     }
     return r.stdout.replace(/\n+$/, "").replace(/\r/g, "").replace(/\n+$/, "");

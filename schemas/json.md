@@ -92,7 +92,8 @@ need to tell it apart (`already-filed`, out of `already-exists`); the release no
 | `conflict` | `jig task land --by human`: the pull request conflicts with the staging branch. A person's landing never merges directly; the agent lands it (`jig task land <id>`, with `--asked` at git level `pr`), and `message` names the way at the level the agent has. No temporary tree was made. `jig task merge-pr`: the pull request conflicts with its base. Nothing was merged |
 | `draft` | the pull request is a draft, which is never landed |
 | `mergeable-unknown` | the forge could not say whether the pull request merges cleanly; ask again |
-| `forge-refused` | the forge refused the merge, or the repository allows no merge method the landing needs, or the pull request's head is not the commit that was shipped: branch protection, a required review, rights. `message` holds the forge's first line. Nothing was forced |
+| `merge-blocked` | `jig task merge-pr`: GitLab holds the merge back for something no other code names: unresolved discussions, a branch that must be rebased, a blocking merge request, an external status check, a policy and the like. `message` says what. Nothing was sent |
+| `forge-refused` | the forge refused the merge, or the repository allows no merge method the landing needs, or the pull request's head is not the commit that was shipped: branch protection, a required review, rights. `message` holds the forge's reason (on GitLab, what the merge request says holds it). Nothing was forced |
 | `no-pull-request` | the task has no pull request to act on |
 | `pull-request-closed` | the task's pull request is closed unmerged (`jig task request-review`: or merged, where nobody is asked to review any more) |
 | `wrong-flow` | the command does not apply to the task in this project: not on a sound `staging` flow, cut from a base other than `git.base_branch`, or `git.staging_land: external`; `jig task land` on a pull request that goes into another branch than the staging branch (`pr_into`, or the forge's base when `pr_into` is not recorded; into the base branch `message` names `jig task merge-pr <id> --by human`); `jig task merge-pr` on a pull request that goes into the staging branch (the local guard for a task whose `pr_into` is empty or the staging branch, the forge's base after it; `message` names `jig task land <id> --by human`), and without `--by human` on one into the base branch of a staging flow, unless it changes the flow itself: merging it is the human's (`message` names `jig task merge-pr <id> --by human`) |
@@ -323,7 +324,7 @@ first as the forge lists them, written atomically, `#` lines are comments:
 `<ci>` is `-` when it was not asked; `<head_commit>` and `<url>`, the pull request's head and its
 address, are `-` when the forge did not say. `<mergeable>` is `conflicting` or `mergeable` for an
 open pull request the forge has judged against its base (GitHub's `mergeable`, asked in the same
-second call; GitLab's `detailed_merge_status`, in its one list), `-` otherwise. `<review>` is
+second call; GitLab's `detailed_merge_status`, and its `has_conflicts` for `conflicting`, in its one list), `-` otherwise. `<review>` is
 `approved`, `changes`, `waiting` or `none` for an open pull request whose review was asked (the
 words of `jig task pr-status`; GitHub's decision and reviews are read once, in the open list's call),
 `-` otherwise and when the forge could not say; `<waiting_for>` is who is still requested as a
@@ -1289,7 +1290,9 @@ forge says once it is read) is refused `wrong-flow`, naming `jig task land <id> 
 read now, once, in this order, each a refusal that names its reason: merged (the outcome is
 `already-merged`, and the close below follows), closed, draft, conflict, mergeability unknown, review
 (`not-approved`: changes requested, or the reviewers it still waits for; no review at all goes on, and
-branch protection decides), CI looked at once and never waited for. Then, without `--by human`: the forge
+branch protection decides), CI looked at once and never waited for, and on GitLab anything else that
+holds the merge (`merge-blocked`, or `not-approved` where an approval is missing). A GitLab that has not
+worked mergeability out is asked again for about ten seconds first. Then, without `--by human`: the forge
 must name the branch the pull request goes into, this clone must get that branch from origin and, for a pull request into the base branch,
 have a common commit of origin's and the head (fetched when the clone lacks it), else the merge is refused `forge-unavailable`
 (it cannot be told whether it is a release); a round on an epic's final pull request, a `finish/` branch into any branch included, is refused
@@ -1316,7 +1319,7 @@ be `merge`.
 | `merge.close_blocked` | string or null | `knowledge-not-recorded`: the pull request is merged and the task waits for its knowledge decision (`jig task set <id> knowledge_consolidated true`); `not-in-base`: the pull request is merged but, on the staging flow, the task's work is not in the base yet, so the close waits for the promotion; `null` otherwise |
 
 Refusals: `usage`, `not-found`, `wrong-flow`, `no-pull-request`, `pull-request-closed`, `draft`,
-`conflict`, `mergeable-unknown`, `not-approved`, `ci-red`, `ci-pending`, `ci-none`, `persons-merge`, `notes-stale`,
+`conflict`, `mergeable-unknown`, `not-approved`, `ci-red`, `ci-pending`, `ci-none`, `merge-blocked`, `persons-merge`, `notes-stale`,
 `forge-refused`, `forge-unavailable`, `autopilot-running`, `ship-running`, `git-level` and
 `stale-revision`. All but `forge-refused` and `stale-revision` are given before anything is sent.
 
@@ -1342,8 +1345,8 @@ revision. `--json` is required (the text form is `usage`).
 | `pull_request.state` | string | `open`, `merged`, `closed` |
 | `pull_request.draft` | boolean | |
 | `pull_request.mergeable` | string | `clean`, `conflict`, `unknown` (the forge has not worked it out yet) |
-| `checks.state` | string | `red` (a check failed or was cancelled), `pending` (one is running), `green` (every one passed or was skipped), `none` (no check ran) |
-| `checks.list[].name`, `.url` | string, string or null | GitHub's checks (`gh pr checks`), GitLab's jobs of the head pipeline; `url` the check's page |
+| `checks.state` | string | `red` (a check failed or was cancelled), `pending` (one is running), `green` (every one passed or was skipped), `none` (no check ran). On GitLab it is the status of the head commit's pipeline: a job allowed to fail may be `fail` in `list` beside `green`, and another commit's pipeline reads `pending` |
+| `checks.list[].name`, `.url` | string, string or null | GitHub's checks (`gh pr checks`), GitLab's jobs of the head commit's pipeline (none while the pipeline is still another commit's); `url` the check's page |
 | `checks.list[].state` | string | `pass`, `fail`, `pending`, `skipped`, `cancel` |
 | `checks.list[].started_at`, `.completed_at` | string or null | UTC; `null` when the forge does not say |
 | `checks.list[].duration_s` | integer or null | seconds from start to completion, or to now for a check still running; `null` without a start |
@@ -1352,7 +1355,7 @@ revision. `--json` is required (the text form is `usage`).
 | `protection.merge_state` | string or null | GitHub's `mergeStateStatus` in lower case (`clean`, `blocked`, `behind`, `dirty`, `draft`, `has_hooks`, `unknown`, `unstable`); GitLab's `detailed_merge_status` as it says it |
 | `protection.required_approvals` | integer or null | what the base branch's rules ask (GitHub's `rules/branches`, GitLab's `approvals_required`); `null` when the forge would not say |
 | `protection.required_checks` | array of strings or null | the checks the base branch's rules require; `null` when the forge would not say, and always on GitLab |
-| `blockers` | array of strings | what holds the merge back now, among `draft`, `conflict`, `mergeable-unknown`, `ci-red`, `ci-pending`, `ci-none`, `not-approved` (changes requested or a reviewer awaited), as `jig task merge-pr --by human` refuses them; `[]` for a pull request ready to merge, and for one that is not open |
+| `blockers` | array of strings | what holds the merge back now, among `draft`, `conflict`, `mergeable-unknown`, `ci-red`, `ci-pending`, `ci-none`, `not-approved` (changes requested or a reviewer awaited; on GitLab also a missing approval), `merge-blocked` (GitLab only: something else holds the merge; `protection.merge_state` says what), as `jig task merge-pr --by human` refuses them; `[]` for a pull request ready to merge, and for one that is not open |
 
 Refusals: `usage` (no `--json`, a task id missing), `not-found`, `no-pull-request`,
 `forge-unavailable` (no forge for this clone, its CLI missing or not signed in, or the call failed:

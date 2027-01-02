@@ -191,7 +191,7 @@ const NOT_MERGED: ReadonlyArray<[string, (s: Ship) => void, string]> = [
     "not merged: the checks did not finish within 0 minutes",
   ],
   ["a draft merge request", (s) => (s.stub.glabDraft = "true"), "not merged: the merge request is a draft"],
-  ["a forge that refuses the merge", (s) => (s.stub.glabMergeRc = 1), "not merged: the forge refused: ERROR: 405 Method Not Allowed"],
+  ["a forge that refuses the merge", (s) => (s.stub.glabMergeRc = 1), "not merged: the forge refused: All attempts fail: #1: PUT https://gitlab.example/api/v4/projects/example%2Fexample/merge_requests/99/merge: 405 {message: 405 Method Not Allowed}."],
 ];
 
 test("on GitLab the merge level merges nothing it should not: each reason is printed, the ship exits 0", async (t) => {

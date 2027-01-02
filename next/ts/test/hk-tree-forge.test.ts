@@ -288,7 +288,7 @@ test("the forge cache from GitLab has no CI and costs one call, with the merge r
     args[0] === "mr"
       ? {
           code: 0,
-          stdout: `[{"iid":1,"source_branch":"task/a","target_branch":"main","state":"opened","author":{"web_url":"https://gitlab.com/someone"},"sha":"aaa","web_url":"${MR}/1","detailed_merge_status":"conflict"},{"iid":2,"source_branch":"task/b","target_branch":"main","state":"merged","sha":"bbb"}]\n`,
+          stdout: `[{"iid":1,"source_branch":"task/a","target_branch":"main","state":"opened","author":{"web_url":"https://gitlab.com/someone"},"sha":"aaa","web_url":"${MR}/1","detailed_merge_status":"conflict","has_conflicts":true},{"iid":2,"source_branch":"task/b","target_branch":"main","state":"merged","sha":"bbb"}]\n`,
         }
       : { code: 0 },
   );

@@ -7,7 +7,7 @@ domains:
   - task
 paths: []
 summary: Why jig task land and ship at merge land a staging pull request on the forge when clean and directly only on conflict, in a temporary worktree with rerere and an unforced push retried from a fresh fetch, why review follows git.staging_review, and why a task branch stays clean of staging.
-reviewed_at: 2026-12-25
+reviewed_at: 2027-01-02
 ---
 # A task lands on staging through its pull request, and directly only when it conflicts
 
@@ -211,3 +211,14 @@ task's shares, the profiles' `carry` and `worktree.carry` as copies, then `workt
 Rejected: preparing every landing, clean ones included (they need no tree); running `composer install` or the like ourselves
 (adr-20260924-a-worktree-carries-what-git-does-not); a check for repositories before the tree is removed, as a task's worktree has
 (the tree is temporary and the landing has already gone through when it would refuse).
+
+## Amendment (2027-01-02): on GitLab a landing first takes two settings off the merge request
+
+A real GitLab project showed that a merge request carries its own "Delete source branch" and "Squash commits", taken
+from the project when nobody says otherwise, and that they win over the flags of the merge. The first removed the task's
+branch, which `jig task promote` needs; the second lost the ancestry the landing promises.
+
+So a merge request into the staging branch is opened with the branch kept, and right before the merge, after CI, Jig
+turns both off where they are on. When GitLab refuses that, nothing is merged and the reason is printed. Keeping the
+branch holds for a landing on staging only: a merge into the base branch still removes it. Squash is taken off wherever
+Jig promises ancestry, a promotion's auto-merge included.

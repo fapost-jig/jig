@@ -12,9 +12,10 @@
 import { today } from "../clock.ts";
 import type { JigCtx } from "../context.ts";
 import { asFailureCode, die, JigError } from "../errors.ts";
-import { git } from "../exec.ts";
+import { git, waitSeconds } from "../exec.ts";
 import { jsonQuote } from "../json.ts";
-import type { Forge } from "../forge/forge.ts";
+import { glabHold, MERGE_WAIT } from "../forge/forge.ts";
+import type { Forge, MergeWait } from "../forge/forge.ts";
 import { ForgeUnasked, prUsernames, Reviewers } from "../pr/reviewers.ts";
 import { ForgeFailed, glabMr, PrdoForge, prdoRun } from "../prdo/read.ts";
 import { cacheEntryUrl, forgeCacheNote, readForgeCache } from "../staging/forgecache.ts";
@@ -169,7 +170,7 @@ export async function askReviewers(
 /** What a person does about reviewers GitLab may not have asked again; "" for none. */
 export function askedBefore(who: string, url: string, already: readonly string[]): string {
   if (already.length === 0) return "";
-  return `${who}: already on the merge request as reviewers: ${already.join(", ")}; GitLab may not ask them again. Ask on ${url}: "Re-request a review" beside the name, or the comment /request_review ${already.map((l) => `@${l}`).join(" ")}\n`;
+  return `${who}: already on the merge request as reviewers: ${already.join(", ")}; GitLab does not ask them again. Ask on ${url}: "Re-request a review" beside the name, or the comment /request_review ${already.map((l) => `@${l}`).join(" ")}\n`;
 }
 
 /**
@@ -236,7 +237,7 @@ export async function taskRequestReview(ctx: JigCtx, args0: readonly string[], a
  * forge as a person, then close the task when its knowledge decision is recorded. Never leaves the branch, never touches
  * the checkout, never overrides the forge. Answers the envelope's data under `--json`, else "".
  */
-export async function taskMergePr(ctx: JigCtx, args0: readonly string[], asJson: boolean, say: Say, err: Say): Promise<string> {
+export async function taskMergePr(ctx: JigCtx, args0: readonly string[], asJson: boolean, say: Say, err: Say, wait: MergeWait = MERGE_WAIT): Promise<string> {
   const who = "task merge-pr";
   const p = parse(ctx, "merge-pr", args0.filter((a) => a !== "--json"));
   const { id } = p;
@@ -254,6 +255,12 @@ export async function taskMergePr(ctx: JigCtx, args0: readonly string[], asJson:
   let v;
   try {
     v = await prdo.view(url);
+    // GitLab works mergeability out only once asked, and just after a push still shows the old head: the whole view is
+    // read again before anything is taken from it.
+    for (let i = 0; i < wait.tries && prdo.kind === "gitlab" && v.state === "open" && v.mergeable === "unknown"; i++) {
+      await waitSeconds(wait.step);
+      v = await prdo.view(url);
+    }
   } catch (e) {
     if (e instanceof ForgeFailed) throw new JigError("forge-unavailable", `${who}: the forge could not be asked about ${url}: ${e.message}`);
     throw e;
@@ -326,7 +333,7 @@ async function mergeChecks(
   url: string,
   sha: string,
   human: boolean,
-  v: { draft: string; mergeable: string; base: string },
+  v: { draft: string; mergeable: string; base: string; mstate: string },
 ): Promise<(() => Promise<string>) | undefined> {
   if (v.draft !== "false") throw new JigError("draft", `${who}: ${url} is a draft; a draft is never merged`);
   const base = v.base !== "" ? v.base : "its base";
@@ -344,6 +351,8 @@ async function mergeChecks(
   if (state === "red") throw new JigError("ci-red", `${who}: a check of ${url} failed`);
   if (state === "none") throw new JigError("ci-none", `${who}: no check ran on ${url}, so CI checked nothing`);
   if (state !== "green") throw new JigError("ci-pending", `${who}: the checks of ${url} have not finished`);
+  const held = prdo.kind === "gitlab" ? glabHold(v.mstate) : undefined;
+  if (held !== undefined) throw new JigError(held.code, `${who}: ${url} cannot be merged now: ${held.why}`);
   // A release's notes must still describe the base's tip. The head is the pull request's, since this runs wherever the
   // person is, not on the branch.
   const baseBranch = v.base;

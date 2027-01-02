@@ -825,10 +825,19 @@ export class Landing {
     const say = (t: string): void => {
       lines += t;
     };
-    const answer = await this.forge.shipMerge(who, pr, sha, "merge-commit", say, async () => {
-      this.onStep("merges");
-      return "";
-    });
+    const answer = await this.forge.shipMerge(
+      who,
+      pr,
+      sha,
+      "merge-commit",
+      say,
+      async () => {
+        this.onStep("merges");
+        return "";
+      },
+      // The branch stays: `jig task promote` judges it.
+      true,
+    );
     for (const line of nonEmpty(lines)) {
       if (line.startsWith("not merged: ")) {
         this.out(`not landed: ${line.slice("not merged: ".length)}\n`);
