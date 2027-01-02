@@ -11,7 +11,7 @@ const RELEASED: Record<string, readonly string[]> = {
   "hook.claude.session-start": ["a4a943b719691338cdc4db3eac37cb76bf42a166"],
   "hook.claude.session-end": ["6250c7cc136c856316fcd86a9829e2436aac27bd"],
   "hook.claude.check-on-edit": ["59a646b84c2dd44eff127619f4f5f242c436f933"],
-  "hook.codex.check-on-edit": ["e3b310ebbcfe691f705240d45b5ad0ad77c4913b"],
+  "hook.codex.check-on-edit": ["e3b310ebbcfe691f705240d45b5ad0ad77c4913b", "44f0ecef7f4397201201446548e824757d7decde"],
 };
 
 test("every released hook group is this version's or is listed in `formerly`", () => {

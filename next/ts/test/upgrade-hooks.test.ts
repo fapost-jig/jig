@@ -27,7 +27,57 @@ function recordIn(dir: string, key: string, value: string): void {
   fs.writeFileSync(file, fs.readFileSync(file, "utf8").replace(/^---$/m, `${key}: ${value}\n---`));
 }
 
+/** The Codex group of releases up to 1.8: its Windows command ran `bash` from PATH in the session's folder. */
+const FORMER_CODEX = { matcher: "apply_patch", hooks: [{ type: "command", command: 'bash "$(git rev-parse --show-toplevel)/.ai/scripts/jig-check-hook"', commandWindows: "bash .ai/scripts/jig-check-hook", timeout: 60 }] };
+const FORMER_HASH = "e3b310ebbcfe691f705240d45b5ad0ad77c4913b";
+const WINDOWS_STEP = "- On Windows, approve the check-on-edit hook again in /hooks: its Windows command changed, and Codex skips a changed hook until you do. On macOS and Linux an approval you gave stands.";
+const ANY_STEP = "- Open Codex and approve the check-on-edit hook in /hooks: Codex runs a hook only after you approve it.";
+
+/** The tiny project with `group` in its Codex file, recorded in the manifest as Jig's. */
+function withCodexGroup(dir: string, group: object): void {
+  writeFile(dir, ".codex/hooks.json", `${JSON.stringify({ hooks: { PostToolUse: [group] } }, null, 2)}\n`);
+  recordIn(dir, "hook.codex.check-on-edit", `${hookHash(group as never)} .codex/hooks.json`);
+}
+
 describe("upgrade: hooks", () => {
+  test("the former Codex group is replaced in place, and only Windows is told to approve it again", async (t) => {
+    const dir = project(t);
+    assert.equal(hookHash(FORMER_CODEX), FORMER_HASH);
+    withCodexGroup(dir, FORMER_CODEX);
+    const r = upgradeRun(dir);
+    r.u.doHooks(false);
+    assert.ok(list(r.out()).includes("replace .codex/hooks.json (check-on-edit hook)"), r.out());
+    assert.deepEqual(JSON.parse(read(dir, ".codex/hooks.json")).hooks.PostToolUse, [CODEX?.group]);
+    assert.notEqual(hookHash(CODEX!.group), FORMER_HASH);
+    assert.equal(r.u.hooks.records.get("hook.codex.check-on-edit"), `${hookHash(CODEX!.group)} .codex/hooks.json`);
+    const steps = await r.u.manualSteps("1.8.0");
+    assert.ok(steps.includes(WINDOWS_STEP) && !steps.includes(ANY_STEP), steps.join("\n"));
+  });
+
+  test("a replacement of any other former group asks for approval on every system", async (t) => {
+    const dir = project(t);
+    withCodexGroup(dir, { matcher: "apply_patch", hooks: [{ type: "command", command: "bash .ai/scripts/jig-check-hook", timeout: 30 }] });
+    const r = upgradeRun(dir);
+    r.u.doHooks(false);
+    assert.ok(list(r.out()).includes("replace .codex/hooks.json (check-on-edit hook)"), r.out());
+    const steps = await r.u.manualSteps("1.8.0");
+    assert.ok(steps.includes(ANY_STEP) && !steps.includes(WINDOWS_STEP), steps.join("\n"));
+  });
+
+  test("the former group in a file git hides is kept by an upgrade, which asks for no approval", async (t) => {
+    const dir = project(t);
+    writeFile(dir, ".gitignore", ".codex/hooks.json\n");
+    const text = `${JSON.stringify({ hooks: { PostToolUse: [FORMER_CODEX] } })}\n`;
+    writeFile(dir, ".codex/hooks.json", text);
+    const r = upgradeRun(dir);
+    r.u.doHooks(false, await r.u.hiddenHooks());
+    assert.ok(list(r.out()).includes("keep-ignored .codex/hooks.json (check-on-edit hook)"), r.out());
+    assert.match(r.out(), /to bring the hook up to date in this copy/);
+    assert.equal(read(dir, ".codex/hooks.json"), text);
+    const steps = await r.u.manualSteps("1.8.0");
+    assert.ok(!steps.includes(ANY_STEP) && !steps.includes(WINDOWS_STEP), steps.join("\n"));
+  });
+
   test("a dry run says what it would connect, in the verbs of every file, and writes nothing", (t) => {
     const dir = project(t);
     const r = upgradeRun(dir);

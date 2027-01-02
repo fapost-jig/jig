@@ -15,7 +15,7 @@ import { Profiles, validName } from "../verify/profiles.ts";
 import { requireBundledSource } from "./bundled-source.ts";
 import { adapterNamed } from "./adapters.ts";
 import type { Adapter } from "./adapters.ts";
-import { CODEX_APPROVAL_NOTE, applyHooks, hookLine, hookNote, hiddenHooks, hookRecords, mergeRecords, hooksStepAt, planHooks } from "./hooks.ts";
+import { applyHooks, codexApproval, hookLine, hookNote, hiddenHooks, hookRecords, mergeRecords, hooksStepAt, planHooks } from "./hooks.ts";
 import { initHooks } from "./init-hooks.ts";
 import { manifestEntries, manifestHeader, manifestPaths, writeManifest } from "./manifest.ts";
 import { linesToAppend } from "./project-lines.ts";
@@ -551,7 +551,8 @@ export async function cmdInit(opts: InitOpts): Promise<number> {
     if (o.action === "install" || o.action === "replace") t.created++;
     else t.kept++;
   }
-  if (connected.some((o) => o.entry.runtime === "codex" && (o.action === "install" || o.action === "replace"))) say(CODEX_APPROVAL_NOTE);
+  const approval = codexApproval(connected, "note");
+  if (approval !== undefined) say(approval);
 
   // 8. the manifest
   let taken = link ? sourceDeclared(source) : ((await sourceTakenVersion(ctx, source)) ?? "");

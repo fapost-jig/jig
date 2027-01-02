@@ -9,7 +9,7 @@ import * as fsi from "../storage/install.ts";
 import { versionCore, versionNewer } from "../version.ts";
 import { connectedAt } from "./hook-connected.ts";
 import { ownedHooks, pasteLine } from "./hook-entries.ts";
-import { CODEX_APPROVAL_NOTE, applyHooks, hiddenFiles, hookLine, hookNote, hookRecords, hooksStep, planHooks } from "./hooks.ts";
+import { applyHooks, codexApproval, hiddenFiles, hookLine, hookNote, hookRecords, hooksStep, planHooks } from "./hooks.ts";
 import type { HookOutcome } from "./hooks.ts";
 import { manifestHeader } from "./manifest.ts";
 
@@ -65,7 +65,8 @@ export async function initHooks(o: InitHooks): Promise<number> {
     }
   }
   for (const p of planned) if (p.hidden !== true && !asked.failed.has(p.entry.file)) say(shared(ctx.root, p));
-  if (done.some((p) => p.entry.runtime === "codex" && (p.action === "install" || p.action === "replace"))) say(CODEX_APPROVAL_NOTE);
+  const approval = codexApproval(done, "note");
+  if (approval !== undefined) say(approval);
   return left;
 }
 

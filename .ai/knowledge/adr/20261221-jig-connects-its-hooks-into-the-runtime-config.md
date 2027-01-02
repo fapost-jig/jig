@@ -21,7 +21,7 @@ paths:
   - next/ts/src/core/install/init-hooks.ts
 summary: Why jig init and jig upgrade connect check-on-edit into the runtimes' own settings files themselves (one new group, no other byte changed), remember a removal in the manifest header, and leave the session hooks behind a flag; replaces ADR-0024's never-edits rule.
 supersedes: adr-0024-framework-never-edits-runtime-config
-reviewed_at: 2027-01-01
+reviewed_at: 2027-01-02
 ---
 # Jig connects its own hooks into the runtime's config, and remembers what a person removed
 
@@ -155,3 +155,22 @@ Rejected: a sentence alone (it had nowhere to lead: `jig init` answered `keep-re
 `.ai/runtime/` (it guards only against a repeated `init` restoring a hook, which no longer happens); sending people to a plain
 `jig init` (it changes shared files); letting `jig upgrade` write the file (a write outside its commit, pending in every fresh
 clone, and removals brought back); `git add -f`; counting personal excludes.
+
+## Amendment (2027-01-02, task JIG-70-codex-windows-hook-command): Codex's Windows command, and the first former group
+
+- **What the string must do.** Codex runs `commandWindows` in the session's folder, in PowerShell (`-NoProfile
+  -Command`) or, without one, in `cmd.exe /C` (read in codex 0.167.0, not seen in a live session). So it must work in
+  both, find the project's top folder from any subfolder, run Git's bash and never the `bash` on PATH, and keep the
+  hook's status 2, which `powershell -Command` answers as 1. It is a git alias that starts with `!`, ending in
+  `; exit $LASTEXITCODE`; `test/codex-windows-hook.test.ts` runs it on Windows in CI. This is still the call through
+  `bash` that this decision keeps.
+- **`formerly` is no longer empty.** The Codex check-on-edit group changed, and its former hash is listed. The sentence
+  above ("no group has changed since 1.4.0") held until this change.
+- **Approval.** Codex hashes the matcher, the time limit and the command of its own platform, so where a run replaces
+  exactly that former group it asks only Windows users to approve the hook again. Any other install or replacement asks
+  as before.
+
+Rejected: a loop over `git rev-parse --show-toplevel` in `cmd` syntax (a syntax error in PowerShell, and the console
+code page spoils a path that is not ASCII); a PowerShell one-liner (does not run in `cmd`); starting the port with node
+(the top folder still has to be found, and the script's filtering of the port's output is lost); an alias without quotes
+that names the script alone (it relies on the exec bit and takes `bash` from PATH through the shebang).

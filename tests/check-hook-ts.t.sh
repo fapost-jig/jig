@@ -426,3 +426,37 @@ test_check_hook_ts_parses_and_runs_under_the_stock_bash_3_2_of_macos() {
   assert_eq "" "$CHT_ERR"
   assert_contains "$CHT_OUT" '{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"jig context-on-edit: '
 }
+
+# Codex on Windows starts the hook through a git alias (core/install/hook-entries.ts), and git hands the alias its own
+# variables. A check started by the hook must not see them: in a worktree GIT_DIR would point its git elsewhere.
+test_check_hook_ts_drops_the_variables_a_git_alias_adds() {
+  cht_setup
+  printf '#!/bin/sh\nenv > "%s"\nexit 0\n' "$CHT_STUB/env" > "$CHT_STUB/bin/shellcheck"
+  # shellcheck disable=SC2089,SC2090 # the quotes are part of the value, as git writes it
+  ( GIT_DIR="$(pwd -P)/.git" GIT_WORK_TREE="$(pwd -P)" GIT_PREFIX=scripts/ GIT_EXEC_PATH="$(git --exec-path)"
+    GIT_CONFIG_PARAMETERS="'core.abbrev'='12'"
+    export GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_EXEC_PATH GIT_CONFIG_PARAMETERS
+    cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+    assert_eq 0 "$CHT_RC" "$CHT_ERR" ) || fail "the hook did not end with 0"
+  assert_file "$CHT_STUB/env" "the check did not run"
+  assert_eq "" "$(grep -E '^(GIT_DIR|GIT_WORK_TREE|GIT_PREFIX|GIT_EXEC_PATH|GIT_CONFIG_PARAMETERS)=' "$CHT_STUB/env" || true)"
+}
+
+# The git alias runs the hook with Git's own bash by its full path, while PATH may name another one first (WSL's on
+# Windows): the hook starts the launcher with the bash that runs it.
+test_check_hook_ts_starts_the_launcher_with_the_bash_that_runs_it() {
+  cht_setup
+  local real
+  real=$(command -v bash)
+  mkdir "$CHT_STUB/other"
+  printf '#!/bin/sh\necho "not this bash" >&2\nexit 7\n' > "$CHT_STUB/other/bash"
+  chmod +x "$CHT_STUB/other/bash"
+  CHT_BASH="$real"
+  PATH="$CHT_STUB/other:$PATH"
+  export CHT_BASH PATH
+  cht_hook "$(cht_claude "$(pwd -P)/scripts/x.sh")"
+  PATH="${PATH#"$CHT_STUB/other:"}"
+  unset CHT_BASH
+  assert_eq 2 "$CHT_RC" "$CHT_ERR"
+  assert_contains "$CHT_ERR" "jig check-on-edit: scripts/x.sh: shellcheck failed"
+}

@@ -211,7 +211,7 @@ test("the codex check hook hint prints the hooks.json snippet with the approval 
   const codex = adapter("codex");
   const h = codex.checkHookHint(dir);
   assert.equal(h.code, 0);
-  for (const word of [".codex/hooks.json", '"PostToolUse"', '"matcher": "apply_patch"', "git rev-parse --show-toplevel", '"commandWindows": "bash .ai/scripts/jig-check-hook"', '"timeout": 60', "/hooks"]) {
+  for (const word of [".codex/hooks.json", '"PostToolUse"', '"matcher": "apply_patch"', "git rev-parse --show-toplevel", '"commandWindows": "git -c \\"alias.jig-check-hook=!/bin/bash .ai/scripts/jig-check-hook\\" jig-check-hook ; exit $LASTEXITCODE"', '"timeout": 60', "/hooks"]) {
     assert.ok(h.text.includes(word), word);
   }
   assert.equal(fs.existsSync(path.join(dir, ".codex")), false, "the hint wrote a file");
