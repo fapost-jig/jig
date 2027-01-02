@@ -36,17 +36,17 @@ backed by repeats.
 
 - [x] `JIG-39-compaction-signal` — before the next item, a session that wrote code itself and was compacted advises a fresh one; no counter (Set aside in spec.md)
 - [ ] `rule-to-check` — a rule broken again and checkable by a machine is proposed as a check (after: `missed-findings-review` — it extends its proposals)
-- [ ] `context-budget` — the size of the knowledge `jig context` gives per stage, and the context each agent starts with and what rereading it costs; no list of rules that caught nothing (Set aside in spec.md) (after: `task-metrics` — the size is one of its metrics)
+- [x] `JIG-30-context-size` — the size of the knowledge `jig context` gives per stage, and the context each agent starts with and what rereading it costs; no list of rules that caught nothing (Set aside in spec.md) (after: `task-metrics` — the size is one of its metrics)
 - [x] `stuck-detection` — an agent going in circles stops early with the reason in words
 - [x] `improvement-hypotheses` — Hypotheses and verdicts: every rule, check and new step records its expected effect, judged after N tasks (after: `task-metrics` — verdicts read the numbers) — dropped (2027-01-01): the numbers are too noisy to judge one improvement (Set aside in spec.md)
-- [ ] `jig-improve` — one skill runs all of the above and gives one report with proposals (after: `rule-to-check`; `context-budget`; `stuck-detection` — it runs them)
+- [ ] `jig-improve` — one skill runs all of the above and gives one report with proposals (after: `rule-to-check`; `JIG-30-context-size`; `stuck-detection` — it runs them)
 - [x] `JIG-41-jig-bypass-signals` — `--help` answers for every command and `--files` takes a spaced list: the two things agents most often asked in a way Jig did not understand
 - [x] `JIG-26-harness-evals-idea` — a changed instruction can be tried on past cases with known answers before it ships; no standing set of reference tasks (Set aside in spec.md)
 
 ## Waves
 
 1. `task-metrics`; `check-on-edit`; `tests-red-first`; `plan-check-fresh`; `JIG-28-exemplars-in-knowledge`; `stuck-detection`; `rules-live-in-knowledge`; `JIG-39-compaction-signal`; `state-transition-inventory`; `JIG-26-harness-evals-idea`; `JIG-33-trace-bug-to-task`
-2. `past-findings-in-context`; `missed-findings-review`; `context-budget`; `improvement-hypotheses`
+2. `past-findings-in-context`; `missed-findings-review`; `JIG-30-context-size`; `improvement-hypotheses`
 3. `lesson-into-jig`; `rule-to-check`; `JIG-41-jig-bypass-signals`
 4. `jig-improve`
 

@@ -1,6 +1,7 @@
 // The subagents of a stretch, each with the context it started with and how much of that start its later requests read again
 // from the cache. The main thread is no agent: its first request carries the whole conversation before the task, which is no
-// start. Worked out at capture from the transcripts `ownedFiles` names; only types, models, sizes and counts are kept.
+// start. Worked out at capture from the transcripts `ownedFiles` names; only ids, types, models, speeds,
+// sizes and counts are kept.
 
 import { paths } from "../os/paths.ts";
 import { readText } from "../storage/files.ts";
